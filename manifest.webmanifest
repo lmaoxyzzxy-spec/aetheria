@@ -1,0 +1,9 @@
+{
+  "name": "AETHERIA — Hành Trình Gió & Tinh Tú",
+  "short_name": "Aetheria",
+  "display": "standalone",
+  "orientation": "landscape",
+  "background_color": "#6cb7f0",
+  "theme_color": "#1e273a",
+  "start_url": "./index.html"
+}
