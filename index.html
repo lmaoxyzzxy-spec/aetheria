@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#1e273a">
+<title>AETHERIA — Hành Trình Gió &amp; Tinh Tú</title>
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=Cormorant+Garamond:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="./style.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden">
+<defs>
+  <symbol id="i-anemo" viewBox="0 0 24 24"><path d="M12 3c2.5 2 3 5 0 7 3 0 6-1.2 8-3-1 4-4 7-8 7m0 7c-2.5-2-3-5 0-7-3 0-6 1.2-8 3 1-4 4-7 8-7"/></symbol>
+  <symbol id="i-pyro" viewBox="0 0 24 24"><path d="M12 2.5c3.5 4.2 6.5 7 6.5 11a6.5 6.5 0 1 1-13 0c0-2.7 1.4-5.1 3.3-7 .3 2 1.2 3.1 2.2 3.5.3-2.9 1-5.2 1-7.5Z"/></symbol>
+  <symbol id="i-cryo" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1M12 5l2.2 2.2M12 5 9.8 7.2M12 19l2.2-2.2M12 19l-2.2-2.2"/></symbol>
+  <symbol id="i-electro" viewBox="0 0 24 24"><path d="M13 2 4.5 13H11l-1 9L19.5 10H13l0-8Z"/></symbol>
+  <symbol id="i-hydro" viewBox="0 0 24 24"><path d="M12 2.8C8 8.2 5 11.7 5 15a7 7 0 0 0 14 0c0-3.3-3-6.8-7-12.2Z"/></symbol>
+  <symbol id="i-sword" viewBox="0 0 24 24"><path d="m14.5 17.5 3-3M20 4l-9 9M14 4h6v6M4 20l4.5-4.5M7 11l6 6"/></symbol>
+  <symbol id="i-claymore" viewBox="0 0 24 24"><path d="m4 20 5-5M6.5 12.5l5 5M10 14 21 3l-2 5-6 6M14 10l-4-4"/></symbol>
+  <symbol id="i-bow" viewBox="0 0 24 24"><path d="M5 19c4-1 13-10 14-14-4 1-9.5 3-11 8-1.5-2-2.5-4-3-6M19 5 4 20M15 5h4v4"/></symbol>
+  <symbol id="i-catalyst" viewBox="0 0 24 24"><circle cx="12" cy="11" r="4.5"/><path d="M4 11c2-5 14-5 16 0-2 5-14 5-16 0ZM12 18v4"/></symbol>
+  <symbol id="i-wing" viewBox="0 0 24 24"><path d="M12 12c-3-4-7-6-10-6 1 5 4 9 10 9m0-3c3-4 7-6 10-6-1 5-4 9-10 9m0 0v5"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.7 6.8 6.8 2.7-6.8 2.7L12 21.5l-2.7-6.8L2.5 12l6.8-2.7Z"/></symbol>
+  <symbol id="i-wish" viewBox="0 0 24 24"><path d="m12 2 1.9 5.5L19.5 9.4l-5.6 1.9L12 17l-1.9-5.7L4.5 9.4l5.6-1.9ZM4 19l4-4M16 19l2-2"/></symbol>
+  <symbol id="i-map" viewBox="0 0 24 24"><path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2V6Zm6-2v14m6-12v14"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l1 12H5L6 8Zm3 0V6a3 3 0 0 1 6 0v2"/></symbol>
+  <symbol id="i-hero" viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="3.8"/><path d="M4.5 20.5a7.5 7.5 0 0 1 15 0"/></symbol>
+  <symbol id="i-quest" viewBox="0 0 24 24"><path d="M6 3h10l3 3v15H6V3Zm3 6h6m-6 4h6m-6 4h4"/></symbol>
+  <symbol id="i-cook" viewBox="0 0 24 24"><path d="M4 11h16v3a6 6 0 0 1-6 6h-4a6 6 0 0 1-6-6v-3ZM3 11h18M9 6c0-1.5 1-2 1-3M14 7c0-1.5 1-2 1-3"/></symbol>
+  <symbol id="i-jump" viewBox="0 0 24 24"><path d="M12 19V6M7 11l5-5 5 5M5 20h14"/></symbol>
+  <symbol id="i-sprint" viewBox="0 0 24 24"><path d="M4 12h11M11 7l5 5-5 5M19 6v12"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3M4.9 4.9l2.1 2.1m10 10 2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol>
+  <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm12.5 0a4 4 0 0 1 0 6m2.5-8.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9H4Zm11 1 5 5m0-5-5 5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="m7 4 13 8-13 8V4Z"/></symbol>
+  <symbol id="i-chest" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M3 12h18M10 12v3h4v-3"/></symbol>
+  <symbol id="i-flower" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.6"/><path d="M12 3a3 3 0 0 1 3 3c0 2-3 3-3 3s-3-1-3-3a3 3 0 0 1 3-3Zm9 9a3 3 0 0 1-3 3c-2 0-3-3-3-3s1-3 3-3a3 3 0 0 1 3 3Zm-9 9a3 3 0 0 1-3-3c0-2 3-3 3-3s3 1 3 3a3 3 0 0 1-3 3Zm-9-9a3 3 0 0 1 3-3c2 0 3 3 3 3s-1 3-3 3a3 3 0 0 1-3-3Z"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4c-6 0-11 4-13 10l-3 6 6-3c6-2 10-7 10-13ZM6 18l8-8"/></symbol>
+  <symbol id="i-goblet" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Zm5 10v5m-4 1h8"/></symbol>
+  <symbol id="i-crown" viewBox="0 0 24 24"><path d="M3 17 5 7l5 4 2-6 2 6 5-4 2 10H3Z"/></symbol>
+  <symbol id="i-ore" viewBox="0 0 24 24"><path d="m7 4 10-1 4 7-4 10H7L3 11l4-7Z"/></symbol>
+  <symbol id="i-teleport" viewBox="0 0 24 24"><path d="M12 2 15.5 9.5 12 22 8.5 9.5 12 2ZM4 12h16"/></symbol>
+  <symbol id="i-statue" viewBox="0 0 24 24"><path d="M12 2 16 7l-4 10-4-10 4-5ZM6 21h12M8 18h8"/></symbol>
+</defs>
+</svg>
+
+<canvas id="gl"></canvas>
+<div id="world-ui"></div>
+<div id="sky-tint"></div>
+<div id="hurt"></div>
+<div id="fps" class="hidden">0 FPS</div>
+
+<!-- Floating curved stamina wheel beside hero -->
+<svg id="stam-wheel" class="hidden" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="24" fill="none" stroke="rgba(10,16,28,0.62)" stroke-width="7"/>
+  <circle id="stam-arc" cx="32" cy="32" r="24" fill="none" stroke="#a6f268" stroke-width="4.8" stroke-linecap="round"
+    stroke-dasharray="150.8" stroke-dashoffset="0" transform="rotate(-90 32 32)"/>
+</svg>
+
+<!-- Loading -->
+<div id="loading" class="screen">
+  <div class="title-box">
+    <div class="load-star"><svg class="ic lg"><use href="#i-star"/></svg></div>
+    <div class="logo-text">AETHERIA</div>
+    <div class="sub">HÀNH TRÌNH GIÓ &amp; TINH TÚ</div>
+    <div class="load-bar"><i id="load-fill"></i></div>
+    <div id="load-step" class="eyebrow">ĐANG DỰNG THẾ GIỚI MỞ &amp; SHADER ANIME…</div>
+  </div>
+</div>
+
+<!-- Title -->
+<div id="title" class="screen hidden">
+  <div class="title-box">
+    <div class="eyebrow">THẾ GIỚI MỞ NHẬP VAI ANIME 3D · CEL-SHADING · NGUYÊN TỐ</div>
+    <div class="logo-text">AETHERIA</div>
+    <div class="sub">GIÓ THỔI QUA NHỮNG VÙNG ĐẤT QUÊN LÃNG</div>
+    <div class="menu">
+      <button id="btn-continue" class="big primary" style="display:none"><svg class="ic sm"><use href="#i-play"/></svg>Tiếp tục hành trình</button>
+      <button id="btn-play" class="big primary"><svg class="ic sm"><use href="#i-star"/></svg>Bắt đầu phiêu lưu</button>
+      <button id="btn-help" class="big"><svg class="ic sm"><use href="#i-quest"/></svg>Hướng dẫn điều khiển</button>
+    </div>
+    <div class="foot-note">Bay lượn Cánh Gió · Leo vách đá · Bơi · 4 Nhân vật chuyển nhanh · 6 Phản ứng nguyên tố · Dịch chuyển tức thời · Cầu Nguyện</div>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <!-- Top Left: Circular Minimap + Quick Tools -->
+  <div id="tl-wrap">
+    <div id="mini-wrap" title="Bản đồ thế giới & Dịch chuyển (M)">
+      <canvas id="mini" width="160" height="160"></canvas>
+      <div id="mini-ring"></div>
+      <div id="mini-arrow"></div>
+      <span id="mini-tag">M</span>
+    </div>
+    <div id="tl-side">
+      <div id="ar-chip"><span class="ar-lbl">AR</span><b id="ar-val">1</b><div class="ar-bar"><i id="ar-fill"></i></div></div>
+      <div id="res-row">
+        <span class="res-pill primo" title="Nguyên Thạch (Cầu Nguyện)"><svg class="ic sm"><use href="#i-star"/></svg><b id="val-primo">1600</b></span>
+        <span class="res-pill mora" title="Mora"><span class="coin-dot"></span><b id="val-mora">1500</b></span>
+        <span class="res-pill orb" title="Phong Thần Đồng đã thu thập"><svg class="ic sm"><use href="#i-anemo"/></svg><b id="val-orbs">0/12</b></span>
+      </div>
+      <div id="zone-chip">Thảo Nguyên Gió</div>
+      <div id="tracker"></div>
+    </div>
+  </div>
+
+  <!-- Top Right: Icon Bar (Genshin style!) -->
+  <div id="tr-tools">
+    <button data-panel="wish" title="Cầu Nguyện Tinh Tú (F3)" class="btn-wish"><svg class="ic sm"><use href="#i-wish"/></svg><span>F3</span></button>
+    <button data-panel="char" title="Nhân vật & Trang bị (C)"><svg class="ic sm"><use href="#i-hero"/></svg><span>C</span></button>
+    <button data-panel="bag" title="Hành trang & Nguyên liệu (B)"><svg class="ic sm"><use href="#i-bag"/></svg><span>B</span></button>
+    <button data-panel="quest" title="Nhật ký nhiệm vụ (J)"><svg class="ic sm"><use href="#i-quest"/></svg><span>J</span></button>
+    <button data-panel="map" title="Bản đồ & Dịch chuyển (M)"><svg class="ic sm"><use href="#i-map"/></svg><span>M</span></button>
+    <button id="btn-clock" title="Đổi thời gian ngày/đêm"><svg class="ic sm"><use href="#i-clock"/></svg></button>
+    <button id="btn-mute" title="Bật/tắt âm thanh"><svg class="ic sm"><use href="#i-sound"/></svg></button>
+    <button data-panel="pause" title="Cài đặt (Esc)"><svg class="ic sm"><use href="#i-gear"/></svg></button>
+  </div>
+
+  <!-- Right Side: 4-Hero Party Switcher -->
+  <div id="party-bar"></div>
+
+  <!-- Boss HP bar -->
+  <div id="bossbar" class="hidden">
+    <div class="bname"><svg class="ic sm"><use href="#i-crown"/></svg><span id="bname-txt">CỔ LONG HƯ KHÔNG · DVALOS</span><span class="b-auras" id="boss-auras"></span></div>
+    <div class="bbar"><i id="boss-hp"></i></div>
+    <div class="bsub" id="boss-sub">Cấp 20 · Giai đoạn 1 / 3</div>
+  </div>
+
+  <!-- Active Character HP Bar (Bottom Center) -->
+  <div id="hero-bar">
+    <div id="hero-name"></div>
+    <div class="hbar"><i id="hero-hp"></i><span id="hero-hp-txt">1000 / 1000</span></div>
+    <div class="h-sub" id="hero-hint">Kéo chuột phải xoay camera · Space×2 bung Cánh Gió · W sát vách đá để leo</div>
+  </div>
+
+  <!-- Bottom Right: Circular Elemental Action Buttons -->
+  <div id="action-pad">
+    <button class="act-btn act-atk" id="btn-atk" title="Đánh thường (Chuột trái / F)"><svg class="ic"><use href="#i-sword"/></svg><span>LMB</span></button>
+    <button class="act-btn act-e" id="btn-e" title="Kỹ năng Nguyên tố (E)"><svg class="ic" id="ico-e"><use href="#i-anemo"/></svg><div class="acd" id="cd-e"></div><b id="txt-e"></b><span class="ak">E</span></button>
+    <button class="act-btn act-q" id="btn-q" title="Kỹ năng Nộ (Q)"><svg class="ic" id="ico-q"><use href="#i-star"/></svg><div class="acd" id="cd-q"></div><b id="txt-q"></b><span class="ak">Q</span></button>
+    <button class="act-btn act-sm act-spr" id="btn-spr" title="Chạy nhanh / Lướt (Shift)"><svg class="ic sm"><use href="#i-sprint"/></svg><span class="ak">SHF</span></button>
+    <button class="act-btn act-sm act-jmp" id="btn-jmp" title="Nhảy / Bung Cánh Gió (Space)"><svg class="ic sm"><use href="#i-wing"/></svg><span class="ak">SPC</span></button>
+  </div>
+
+  <!-- Interaction Prompt -->
+  <div id="prompt" class="hidden"><kbd>F</kbd><span id="prompt-txt">Tương tác</span></div>
+
+  <!-- Toasts & Zone Banner -->
+  <div id="toasts"></div>
+  <div id="zone-banner"><b id="zb-title"></b><span id="zb-sub"></span></div>
+  <div id="react-banner"></div>
+</div>
+
+<!-- Dialog -->
+<div id="dialog" class="hidden">
+  <div class="d-name" id="d-name"></div>
+  <div class="d-text" id="d-text"></div>
+  <div class="d-choices" id="d-choices"></div>
+</div>
+
+<!-- Modals -->
+<div id="panel" class="hidden"></div>
+
+<!-- Wish Reveal Animation Screen -->
+<div id="wish-fx" class="hidden">
+  <div class="wish-sky"></div>
+  <div id="wish-star-streak"></div>
+  <div id="wish-results" class="hidden"></div>
+  <button id="wish-close" class="big primary hidden">Tiếp tục</button>
+</div>
+
+<!-- Touch Controls -->
+<div id="touch" class="hidden">
+  <div id="joy"><div id="stick"></div></div>
+  <button id="tb-atk">⚔</button>
+  <button id="tb-e">E</button>
+  <button id="tb-q">Q</button>
+  <button id="tb-jmp">🪽</button>
+  <button id="tb-spr">»</button>
+  <button id="tb-f">F</button>
+</div>
+
+<script type="module" src="./js/main.js"></script>
+</body>
+</html>
