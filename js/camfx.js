@@ -72,5 +72,9 @@ export function skillCam(kind, id, elHex, hold = false) {
     camKick({ rumble: 1.7, fov: -10, radial: 0.22, aberr: 0.032, flash: [0xffe6a0, 1.0], slow: [0.14, 0.34], bloom: 0.85, dark: 0 });
   } else if (kind === 'strike') {
     camKick({ rumble: 0.22, flash: [0xe8d8ff, 0.14], aberr: 0.006 });
+  } else if (kind === 'dodge') {
+    camKick({ rumble: 0.26, fov: 6.5, roll: 0.075, radial: 0.14, aberr: 0.022, flash: [0xd2f8ff, 0.38], tint: [0x88ecff, 0.24, 0.42], slow: [0.20, 0.36], bloom: 0.36 });
+  } else if (kind === 'crit') {
+    camKick({ rumble: 0.14, fov: -1.2, aberr: 0.005 });
   }
 }
