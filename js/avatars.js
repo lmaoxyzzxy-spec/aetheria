@@ -45,11 +45,23 @@ function makeVrmLoader() {
   return l;
 }
 
-/* Nhuộm nhẹ tóc & trang phục từng tướng cho MToon/VRM mà KHÔNG phá shader hay outline! */
+/* Nhuộm sắc nét tóc & trang phục đặc trưng từng tướng cho MToon/VRM mà KHÔNG phá shader hay outline! */
+const VRM_PALETTES = {
+  traveler: { hair: [1.88, 1.62, 0.78], top: 0xeaf8f2, bot: 0x2c6e66, shoe: 0x3b4d5a },
+  diemly:   { hair: [1.68, 0.28, 0.22], top: 0x8c1f28, bot: 0x24161c, shoe: 0x6b1a22 },
+  bangdao:  { hair: [0.46, 1.32, 1.92], top: 0x4b94d8, bot: 0x1c2b4e, shoe: 0x2d4870 },
+  loivan:   { hair: [0.76, 0.34, 1.78], top: 0x56328a, bot: 0x1d1636, shoe: 0x38205c },
+  hailam:   { hair: [0.36, 1.18, 1.90], top: 0x2b74c8, bot: 0x142c54, shoe: 0x1e4c80 },
+  nhamquan: { hair: [0.95, 0.64, 0.28], top: 0x3b2f24, bot: 0xc2933a, shoe: 0x2e2319 },
+  thaomien: { hair: [1.45, 1.85, 1.25], top: 0x4ca848, bot: 0x244c2e, shoe: 0x346b38 },
+  phongvu:  { hair: [0.34, 1.35, 1.18], top: 0x288c72, bot: 0x19423a, shoe: 0x2c5c50 },
+};
+
 function tintVrmHero(vrmScene, def, elHex, isDefaultVrm) {
-  const hairTint = new THREE.Color(def.hair);
-  const outfitTint = new THREE.Color(def.outfit);
-  const accentTint = new THREE.Color(def.accent);
+  const pal = VRM_PALETTES[def.id] || VRM_PALETTES.traveler;
+  const topCol = new THREE.Color(pal.top);
+  const botCol = new THREE.Color(pal.bot);
+  const shoeCol = new THREE.Color(pal.shoe);
   const elCol = new THREE.Color(elHex);
 
   vrmScene.traverse((obj) => {
@@ -62,17 +74,17 @@ function tintVrmHero(vrmScene, def, elHex, isDefaultVrm) {
       if (!m || !m.color) return;
       const mn = (m.name || '').toLowerCase();
       if (isDefaultVrm) {
-        if (/eyeiris/.test(mn)) m.color.lerp(elCol, 0.45);
+        const setShade = (col, mul = 0.68) => { if (m.shadeColorFactor && m.shadeColorFactor.copy) m.shadeColorFactor.copy(col).multiplyScalar(mul); };
+        if (/eyeiris/.test(mn)) { m.color.lerp(elCol, 0.58); setShade(elCol, 0.6); }
         else if (/hair/.test(mn)) {
-          if (def.id === 'traveler') m.color.setRGB(1.85, 1.62, 0.82); // sunlit golden-blonde over chestnut tex
-          else if (def.id === 'diemly') m.color.setRGB(1.65, 0.34, 0.28); // fiery crimson
-          else if (def.id === 'bangdao') m.color.setRGB(0.45, 1.25, 1.85); // crystal cryo-blue
-          else if (def.id === 'loivan') m.color.setRGB(0.72, 0.38, 1.68); // deep Raiden electric violet
-          else m.color.copy(hairTint).multiplyScalar(1.35);
+          m.color.setRGB(pal.hair[0], pal.hair[1], pal.hair[2]);
+          setShade(m.color, 0.62);
         } else if (/tops/.test(mn)) {
-          m.color.lerp(outfitTint, 0.36);
-        } else if (/bottoms|shoes/.test(mn)) {
-          m.color.lerp(accentTint, 0.38);
+          m.color.copy(topCol); setShade(topCol, 0.65);
+        } else if (/bottoms/.test(mn)) {
+          m.color.copy(botCol); setShade(botCol, 0.62);
+        } else if (/shoes/.test(mn)) {
+          m.color.copy(shoeCol); setShade(shoeCol, 0.62);
         }
       }
       if (m.map) m.map.anisotropy = 4;
@@ -113,18 +125,44 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
 
   const weapon = makeWeaponFn ? makeWeaponFn(def, elHex) : null;
   if (weapon) root.add(weapon);
-  const orb = def.wType === 'catalyst' ? new THREE.Mesh(
-    new THREE.OctahedronGeometry(0.18, 0),
-    new THREE.MeshStandardMaterial({ color: elHex, emissive: elHex, emissiveIntensity: 0.9, roughness: 0.12, metalness: 0.85 })
-  ) : null;
-  if (orb) {
-    const halo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.02, 6, 18), new THREE.MeshBasicMaterial({ color: 0xffe89c }));
-    orb.add(halo); orb.position.set(0.58, 1.44, 0.24); body.add(orb);
+  let orb = null;
+  if (def.wType === 'catalyst') {
+    // Twin counter-rotating golden astrolabe gyro-rings + glowing crystal catalyst!
+    orb = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.19, 0),
+      new THREE.MeshStandardMaterial({ color: elHex, emissive: elHex, emissiveIntensity: 1.35, roughness: 0.1, metalness: 0.85 })
+    );
+    const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.022, 6, 24), new THREE.MeshBasicMaterial({ color: 0xffe48c }));
+    const r2 = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.016, 6, 20), new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.9 }));
+    r2.rotation.x = Math.PI / 2;
+    orb.add(core, r1, r2);
+    for (let i = 0; i < 3; i++) {
+      const a = (i / 3) * Math.PI * 2;
+      const sh = new THREE.Mesh(new THREE.OctahedronGeometry(0.055, 0), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      sh.position.set(Math.cos(a) * 0.40, 0, Math.sin(a) * 0.40);
+      orb.add(sh);
+    }
+    orb.userData = { r1, r2 };
+    orb.position.set(0.62, 1.46, 0.24);
+    body.add(orb);
   }
 
-  const vision = new THREE.Mesh(new THREE.OctahedronGeometry(0.08, 0), new THREE.MeshBasicMaterial({ color: elHex }));
-  vision.position.set(0.22, 1.0, -0.18);
+  // Subtle glowing elemental Vision crystal + golden halo + burst feet-aura ring!
+  const vision = new THREE.Group();
+  vision.add(
+    new THREE.Mesh(new THREE.OctahedronGeometry(0.09, 0), new THREE.MeshBasicMaterial({ color: elHex })),
+    new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.016, 6, 16), new THREE.MeshBasicMaterial({ color: 0xffe696 }))
+  );
+  vision.position.set(0.28, 1.02, -0.22);
   body.add(vision);
+
+  const heroAura = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.92, 32),
+    new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  heroAura.rotation.x = -Math.PI / 2; heroAura.position.y = 0.07;
+  root.add(heroAura);
 
   const glider = makeGliderFn ? makeGliderFn(elHex) : new THREE.Group();
   glider.position.set(0, 1.46, -0.22);
@@ -144,7 +182,7 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
     isVrm: !!vrm,
     vrm,
     root, body, model,
-    weapon, orb, glider, vision, shieldDome,
+    weapon, orb, glider, vision, heroAura, shieldDome,
     blinkTimer: 1.5 + Math.random() * 2.5,
     tempV: new THREE.Vector3(),
   };
@@ -154,7 +192,17 @@ export function animateRealisticHero(m, t, dt, state) {
   if (!m || !m.isGlb) return;
   const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin } = state;
   m.glider.visible = !!gliding;
-  if (m.orb) { m.orb.position.y = 1.44 + Math.sin(t * 3.5) * 0.14; m.orb.rotation.y = t * 2.8; }
+  if (m.orb) {
+    m.orb.position.y = 1.46 + Math.sin(t * 3.6) * 0.14;
+    m.orb.rotation.y = t * 2.6;
+    if (m.orb.userData?.r1) { m.orb.userData.r1.rotation.x = t * 3.2; m.orb.userData.r2.rotation.z = -t * 4.0; }
+  }
+  if (m.heroAura) {
+    const activeGlow = (qPoseT > 0 || eHoldActive || state.counterBoostT > 0) ? 0.78 : (atkAnim > 0 ? 0.42 : 0.0);
+    m.heroAura.material.opacity += (activeGlow - m.heroAura.material.opacity) * Math.min(1, dt * 10);
+    m.heroAura.scale.setScalar(0.95 + Math.sin(t * 7) * 0.12 + (qPoseT > 0 ? 0.45 : 0));
+    m.heroAura.rotation.z = t * 2.2;
+  }
   // Pulse elemental weapon glow sleeve during combat / skills!
   if (m.weapon?.userData?.bladeAura) {
     const glow = (qPoseT > 0 || atkAnim > 0 || eHoldActive || spin > 0) ? 0.88 : 0.28 + Math.sin(t * 4.5) * 0.12;
