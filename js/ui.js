@@ -2,7 +2,7 @@
 import { ELEMENTS, HERO_DEFS, ZONES, ITEMS, COOK_RECIPES, ARTIFACT_SLOTS, QUESTS, WEAPON_POOL, SHOP_ITEMS } from './data.js';
 import { BANNERS, executeWish } from './wish.js';
 import { $, el, ico, clamp, TAU } from './core.js';
-import { WORLD_SIZE, WORLD_HALF, STATUE, CITY, ISLE, CRAG, SNOW, VOID } from './world.js';
+import { WORLD_SIZE, WORLD_HALF, STATUE, CITY, ISLE, CRAG, SNOW, VOID, getHeight, getZone, WATER_Y } from './world.js';
 import { SFX } from './audio.js';
 
 export function createUI(api) {
@@ -90,7 +90,17 @@ export function createUI(api) {
 
     const q = QUESTS.find((qq) => !G.qDone[qq.id]);
     if (q) $('#tracker').innerHTML = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
-    else $('#tracker').innerHTML = `<div class="tq ok">Hoàn tất mọi nhiệm vụ chính!</div><div>Khám phá tự do &amp; Cầu Nguyện.</div>`;
+    else $('#tracker').innerHTML = `<div class="tq ok">Hoàn tất mọi nhiệm vụ chính!</div><div>Khám phá vô tận &amp; Cầu Nguyện.</div>`;
+    const cs = api.getChunkStats ? api.getChunkStats() : { totalLoaded: 25 };
+    const cc = $('#coord-chip'); if (cc) cc.textContent = `${Math.round(G.p.x)}m, ${Math.round(G.p.z)}m · ${cs.totalLoaded} chunk`;
+    const cmb = $('#combo-chip');
+    if (cmb) {
+      if (G.combo >= 2 && G.comboT > 0) {
+        cmb.classList.remove('hidden');
+        cmb.querySelector('b').textContent = `×${G.combo}`;
+        cmb.querySelector('span').textContent = `COMBO · +${Math.min(40, G.combo * 2)}% ST`;
+      } else cmb.classList.add('hidden');
+    }
     drawMinimap(camYaw);
   }
 
@@ -98,30 +108,50 @@ export function createUI(api) {
     const wld = getWorld(); if (!wld) return;
     const cv = $('#mini'), g = cv.getContext('2d'), w = cv.width, h = cv.height;
     g.clearRect(0, 0, w, h);
-    const scale = 1.45, cx = ((G.p.x + WORLD_HALF) / WORLD_SIZE) * wld.mapRes, cz = ((G.p.z + WORLD_HALF) / WORLD_SIZE) * wld.mapRes, view = w / scale;
-    g.drawImage(wld.mapCanvas, cx - view / 2, cz - view / 2, view, view, 0, 0, w, h);
-    g.drawImage(wld.mapFog, cx - view / 2, cz - view / 2, view, view, 0, 0, w, h);
+    const scale = 1.45, spanM = WORLD_SIZE / (wld.mapRes * scale / w);
+    const outside = Math.max(Math.abs(G.p.x), Math.abs(G.p.z)) > 118;
+    if (outside) {
+      // Live infinite minimap rendering procedural biomes beyond the core map!
+      const step = 4, cells = w / step;
+      for (let py = 0; py < cells; py++) for (let px = 0; px < cells; px++) {
+        const wx = G.p.x + ((px + 0.5) / cells - 0.5) * spanM;
+        const wz = G.p.z + ((py + 0.5) / cells - 0.5) * spanM;
+        const hh = getHeight(wx, wz), zn = getZone(wx, wz);
+        let c = '#6fc76b';
+        if (hh < WATER_Y) c = '#359bd6';
+        else if (zn === 9 || zn === 4 || hh > 16) c = '#e6f2fa';
+        else if (zn === 7 || zn === 3) c = '#dea962';
+        else if (zn === 8) c = '#f2b8cf';
+        else if (hh < WATER_Y + 0.95) c = '#f0dfa6';
+        g.fillStyle = c; g.fillRect(px * step, py * step, step, step);
+      }
+    } else {
+      const cx = ((G.p.x + WORLD_HALF) / WORLD_SIZE) * wld.mapRes, cz = ((G.p.z + WORLD_HALF) / WORLD_SIZE) * wld.mapRes, view = w / scale;
+      g.drawImage(wld.mapCanvas, cx - view / 2, cz - view / 2, view, view, 0, 0, w, h);
+      g.drawImage(wld.mapFog, cx - view / 2, cz - view / 2, view, view, 0, 0, w, h);
+    }
     const toPx = (wx, wz) => [((wx - G.p.x) / WORLD_SIZE) * wld.mapRes * scale + w / 2, ((wz - G.p.z) / WORLD_SIZE) * wld.mapRes * scale + h / 2];
-    wld.waypoints.forEach((wp) => { const [px, py] = toPx(wp.x, wp.z); g.fillStyle = wp.unlocked ? '#62f0ff' : '#ff6b6b'; g.beginPath(); g.arc(px, py, 4.2, 0, TAU); g.fill(); });
+    wld.waypoints.forEach((wp) => { const [px, py] = toPx(wp.x, wp.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = wp.unlocked ? '#62f0ff' : '#ff6b6b'; g.beginPath(); g.arc(px, py, 4.2, 0, TAU); g.fill(); });
     wld.windOrbs.forEach((o) => { if (o.taken) return; const [px, py] = toPx(o.x, o.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = '#92ffe8'; g.beginPath(); g.moveTo(px, py - 4); g.lineTo(px + 3, py); g.lineTo(px, py + 4); g.lineTo(px - 3, py); g.closePath(); g.fill(); });
-    const [sx, sy] = toPx(STATUE.x, STATUE.z); g.strokeStyle = '#62ffe0'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 6, 0, TAU); g.stroke();
+    (api.getLeyLines ? api.getLeyLines() : []).forEach((l) => { if (l.done) return; const [px, py] = toPx(l.x, l.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = l.isGold ? '#ffd65c' : '#5cc8ff'; g.beginPath(); g.arc(px, py, 4.5, 0, TAU); g.fill(); });
+    const [sx, sy] = toPx(STATUE.x, STATUE.z); if (Math.hypot(sx - w / 2, sy - h / 2) < w * 0.48) { g.strokeStyle = '#62ffe0'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 6, 0, TAU); g.stroke(); }
     $('#mini-arrow').style.transform = `translate(-50%,-60%) rotate(${-G.p.yaw + Math.PI}rad)`;
     void camYaw;
   }
 
   function dialog(name, text, choices = []) {
-    G.state = 'dialog'; $('#d-name').textContent = name; $('#d-text').textContent = text;
+    G.state = 'dialog'; if (api.onPausePlay) api.onPausePlay(); $('#d-name').textContent = name; $('#d-text').textContent = text;
     const box = $('#d-choices'); box.innerHTML = '';
     choices.forEach((c) => { const b = el('button', '', c.label); b.onclick = () => { SFX.play('ui'); if (c.fn) c.fn(); else closeDialog(); }; box.appendChild(b); });
     $dlg.classList.remove('hidden');
   }
-  function closeDialog() { $dlg.classList.add('hidden'); if (G.state === 'dialog') G.state = 'play'; }
+  function closeDialog() { $dlg.classList.add('hidden'); if (G.state === 'dialog') { G.state = 'play'; if (api.onResumePlay) api.onResumePlay(); } }
   function openPanel(name) {
     if (G.state === 'dialog') closeDialog();
     if (name === 'char' && !G.roster.some((h) => h.id === curHeroId)) curHeroId = G.party[G.activeIdx].id;
-    curPanel = name; G.state = 'panel'; $panel.classList.remove('hidden'); SFX.play('ui'); renderPanel();
+    curPanel = name; G.state = 'panel'; if (api.onPausePlay) api.onPausePlay(); $panel.classList.remove('hidden'); SFX.play('ui'); renderPanel();
   }
-  function closePanel() { curPanel = null; $panel.classList.add('hidden'); if (G.state === 'panel') G.state = 'play'; }
+  function closePanel() { curPanel = null; $panel.classList.add('hidden'); if (G.state === 'panel') { G.state = 'play'; if (api.onResumePlay) api.onResumePlay(); } }
   function togglePanel(name) { if (curPanel === name) closePanel(); else openPanel(name); }
   const head = (icon, title) => `<h2><span style="display:flex;align-items:center;gap:10px">${ico(icon)}${title}</span><button class="close" data-close="1">${ico('close', 'sm')}</button></h2>`;
 
