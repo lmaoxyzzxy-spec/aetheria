@@ -126,6 +126,15 @@ export function createUI(api) {
     }
     const cnt = $('#counter-chip');
     if (cnt) cnt.classList.toggle('hidden', !(G.counterBoostT > 0 && G.state === 'play'));
+    const grd = $('#guard-chip'), blkBtn = $('#btn-blk');
+    if (grd) grd.classList.toggle('hidden', !(G.p.blocking && G.p.stunT <= 0 && G.state === 'play'));
+    if (blkBtn) blkBtn.classList.toggle('on', !!(G.p.blocking && G.p.stunT <= 0));
+    const stn = $('#stun-chip'), stnSec = $('#stun-sec');
+    if (stn) {
+      const showSt = G.p.stunT > 0 && G.state === 'play';
+      stn.classList.toggle('hidden', !showSt);
+      if (showSt && stnSec) stnSec.textContent = `${G.p.stunT.toFixed(1)}s`;
+    }
     drawMinimap(camYaw);
   }
 
@@ -506,6 +515,10 @@ export function createUI(api) {
           </div>
           <div style="font-size:12.5px;color:#8ef8df;font-weight:700;margin-top:6px">👥 Đang ở trong: ${aw?.world_name || mw.world_name} (${members.length} người)</div>
           <div>${memHtml}</div>
+          <div class="opt" style="margin-top:4px;padding:8px 10px;border-radius:10px;background:rgba(180,35,55,.16);border:1px solid rgba(255,95,115,.45);font-size:12px">
+            <span>⚔ <b>Chế độ Đấu Trường PvP</b> (Choáng đòn nặng + Đỡ/Parry)</span>
+            <button class="btn-gold" id="btn-coop-pvp" style="padding:5px 12px;font-size:11.5px;background:${api.isPvpMode?.() ? 'linear-gradient(180deg,#ff4d6a,#b81834);color:#fff' : ''}" ${CLOUD.isGuest ? 'disabled' : ''}>${api.isPvpMode?.() ? '⚔ PvP: ĐANG BẬT' : '🕊 PvP: Đang tắt'}</button>
+          </div>
           ${CLOUD.isGuest ? `<button class="big" id="btn-coop-home" style="background:#ff6b6b;color:#fff;padding:8px 14px;font-size:13px">Về lại Thế Giới Của Tôi</button>` : ''}
         </div>
 
@@ -542,6 +555,8 @@ export function createUI(api) {
       try { await api.updateWorldSettings({ joinPolicy: e.target.value }); toast('Đã cập nhật quyền vào Thế Giới!', 'good'); }
       catch (err) { toast(err.message, 'rare'); }
     };
+    const bpvp = $('#btn-coop-pvp');
+    if (bpvp) bpvp.onclick = () => { api.togglePvpMode?.(); renderCoop(); };
     const bh = $('#btn-coop-home');
     if (bh) bh.onclick = async () => { await api.returnHomeWorld(); closePanel(); };
     $panel.querySelectorAll('[data-kick]').forEach((b) => (b.onclick = () => { api.kickCoopGuest(b.dataset.kick); toast('Đã mời khách rời thế giới.', ''); }));
@@ -643,7 +658,7 @@ export function createUI(api) {
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Shift</kbd> lướt / <b>Né Hoàn Hảo</b> (khi vòng đỏ quái hiện lên!) · <kbd>Space×2</kbd> bung <b>Cánh Gió</b><br><kbd>LMB</kbd> combo 4 đòn · <b>Giữ LMB</b> Trọng kích · <b>LMB trên không</b> Đáp đất<br><b>Nhấn/Giữ <kbd>E</kbd></b> kỹ năng · <kbd>Q</kbd> <b>Nộ</b> · <kbd>1</kbd>–<kbd>4</kbd> đổi tướng<br><kbd>F2</kbd> <b>Thế Giới Riêng &amp; Co-Op</b> · <kbd>J</kbd> <b>Cốt Truyện 6 Chương</b> · <kbd>F3</kbd> Cầu Nguyện · <kbd>M</kbd> Dịch chuyển`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) sẽ <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>Shift</kbd> lướt / <b>Né Hoàn Hảo</b> · <kbd>Space×2</kbd> bung <b>Cánh Gió</b> · Đòn nặng (N4, Trọng kích, Đáp đất, E giữ, Q) gây <b>CHOÁNG</b>!<br><kbd>1</kbd>–<kbd>4</kbd> đổi tướng · <kbd>F2</kbd> <b>Thế Giới Riêng, Co-Op &amp; Đấu Trường PvP</b> · <kbd>J</kbd> Cốt Truyện · <kbd>F3</kbd> Cầu Nguyện`;
 
   /* ----- Sân Khấu Cắt Cảnh Cốt Truyện Có Lựa Chọn Phân Nhánh ----- */
   function playStoryScene(chapterLabel, lines, onComplete, onChoice) {

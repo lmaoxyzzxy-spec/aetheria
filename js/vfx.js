@@ -899,3 +899,68 @@ export function makeIceCage(radius = 1.15) {
   g.add(main, top);
   return g;
 }
+
+/* Khiên Đỡ năng lượng lục giác sắc nét trước ngực khi giữ Chuột Phải / phím R (Block & Perfect Parry!) */
+export function makeGuardShield(hex = 0x62f0ff) {
+  const g = new THREE.Group();
+  const hexGeo = new THREE.CircleGeometry(0.92, 6);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uColor: { value: new THREE.Color(hex) }, uTime: { value: 0 }, uHeat: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uTime, uHeat; varying vec2 vUv;
+      void main() {
+        float r = length(vUv);
+        float a = atan(vUv.y, vUv.x);
+        float hexR = r * cos(mod(a + 0.5236, 1.0472) - 0.5236);
+        if (hexR > 0.87) discard;
+        // Viền lục giác kép sắc lẹm + lưới tổ ong năng lượng ở tâm
+        float outerRim = smoothstep(0.06, 0.015, abs(hexR - 0.82));
+        float innerRim = smoothstep(0.04, 0.01, abs(hexR - 0.66));
+        float grid = step(0.86, abs(sin(vUv.x * 16.0 + uTime * 1.4))) + step(0.86, abs(sin(vUv.y * 16.0 - uTime * 1.1)));
+        float sweep = smoothstep(0.14, 0.0, abs(vUv.y - sin(uTime * 3.2) * 0.65));
+        vec3 tint = mix(uColor, vec3(1.0, 0.25, 0.22), clamp(uHeat, 0.0, 1.0));
+        vec3 col = mix(tint * 0.28, tint * 1.45, clamp(outerRim + innerRim * 0.8 + sweep * 0.5 + grid * 0.35, 0.0, 1.0));
+        col = mix(col, vec3(1.0, 1.0, 0.98) * 1.5, smoothstep(0.65, 0.95, outerRim + sweep * 0.4));
+        float alpha = clamp(0.24 + outerRim * 0.88 + innerRim * 0.62 + grid * 0.18 + sweep * 0.3, 0.0, 0.95);
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const plate = new THREE.Mesh(hexGeo, mat);
+  const rim = new THREE.Mesh(new THREE.RingGeometry(0.86, 0.94, 6), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, side: THREE.DoubleSide, depthWrite: false }));
+  g.add(plate, rim);
+  g.position.set(0, 1.28, 0.78);
+  g.visible = false;
+  g.userData = { mat, rim };
+  return g;
+}
+
+/* Vòng 3 ngôi sao vàng xoay tròn trên đầu khi nhân vật / quái / đối thủ PvP bị CHOÁNG (Stun)! */
+export function makeStunHalo() {
+  const g = new THREE.Group();
+  const starSh = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const rad = i % 2 === 0 ? 0.18 : 0.065;
+    if (i === 0) starSh.moveTo(Math.cos(a) * rad, Math.sin(a) * rad);
+    else starSh.lineTo(Math.cos(a) * rad, Math.sin(a) * rad);
+  }
+  starSh.closePath();
+  const sGeo = new THREE.ShapeGeometry(starSh);
+  const sMat = new THREE.MeshBasicMaterial({ color: 0xffe44d, side: THREE.DoubleSide });
+  const rMat = new THREE.MeshBasicMaterial({ color: 0xfff6b8, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+  const orbit = new THREE.Mesh(new THREE.RingGeometry(0.42, 0.47, 24), rMat);
+  orbit.rotation.x = -Math.PI / 2;
+  g.add(orbit);
+  for (let i = 0; i < 3; i++) {
+    const a = (i / 3) * TAU;
+    const st = new THREE.Mesh(sGeo, sMat);
+    st.position.set(Math.cos(a) * 0.45, 0.04, Math.sin(a) * 0.45);
+    g.add(st);
+  }
+  g.position.y = 2.18;
+  g.visible = false;
+  return g;
+}

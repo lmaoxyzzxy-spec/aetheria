@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { ELEMENTS, HERO_DEFS } from './data.js';
 import { toonMat, makeAnimeCharMat, makeAnimeEyeTex, addOutline } from './toon.js';
 import { TAU } from './core.js';
+import { makeGuardShield, makeStunHalo } from './vfx.js';
 
 const skinMat = new THREE.MeshBasicMaterial({ color: 0xffdfbe });
 const blushMat = new THREE.MeshBasicMaterial({ color: 0xf48b94, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
@@ -378,17 +379,42 @@ export function createAnimeHero(heroId) {
   const glider = makeGlider(elHex); glider.position.set(0, 1.48, -0.22); body.add(glider);
   const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf5c452, transparent: true, opacity: 0.24, side: THREE.DoubleSide, wireframe: true }));
   shieldDome.position.y = 1.15; shieldDome.visible = false; root.add(shieldDome);
+  const guardShield = makeGuardShield(elHex); root.add(guardShield);
+  const stunHalo = makeStunHalo(); root.add(stunHalo);
   addContactShadow(root, 0.72);
 
-  return { root, body, legL, legR, armL, armR, cape, weapon, orb, glider, vision, shieldDome };
+  return { root, body, legL, legR, armL, armR, cape, weapon, orb, glider, vision, shieldDome, guardShield, stunHalo };
 }
 
 export function animateAnimeHero(m, t, state) {
   if (!m) return;
-  const { moving, sprinting, gliding, climbing, swimming, atkAnim, spin } = state;
+  const { moving, sprinting, gliding, climbing, swimming, atkAnim, spin, blocking, guardHeat = 0, stunned } = state;
   m.glider.visible = !!gliding;
+  if (m.guardShield) {
+    m.guardShield.visible = !!blocking && !stunned;
+    if (m.guardShield.visible && m.guardShield.userData?.mat) {
+      m.guardShield.userData.mat.uniforms.uTime.value = t;
+      m.guardShield.userData.mat.uniforms.uHeat.value = guardHeat;
+    }
+  }
+  if (m.stunHalo) {
+    m.stunHalo.visible = !!stunned;
+    if (stunned) { m.stunHalo.rotation.y = t * 5.2; m.stunHalo.position.y = 2.18 + Math.sin(t * 8) * 0.06; }
+  }
   if (m.orb) { m.orb.position.y = 1.46 + Math.sin(t * 3.5) * 0.14; m.orb.rotation.y = t * 2.8; }
   m.vision.rotation.y = t * 2;
+  if (stunned) {
+    m.body.rotation.x = 0.22; m.body.rotation.z = Math.sin(t * 7.5) * 0.16;
+    m.armL.rotation.x = 0.3; m.armR.rotation.x = 0.3;
+    return;
+  }
+  m.body.rotation.z = 0;
+  if (blocking) {
+    m.body.rotation.x = 0.14; m.body.position.y = -0.05;
+    m.armR.rotation.x = -1.25; m.armR.rotation.z = 0.45;
+    m.armL.rotation.x = -1.15; m.armL.rotation.z = -0.35;
+    return;
+  }
   if (gliding) {
     m.body.rotation.x = 0.52; m.body.rotation.y = 0;
     m.legL.rotation.x = 0.35; m.legR.rotation.x = 0.22;

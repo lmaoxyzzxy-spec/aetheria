@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils } from '@pixiv/three-vrm';
 import { HERO_DEFS, ELEMENTS } from './data.js';
+import { makeGuardShield, makeStunHalo } from './vfx.js';
 
 const binaryCache = new Map(); // url -> Promise<ArrayBuffer>
 let customModelUrl = null;
@@ -175,6 +176,11 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
   shieldDome.position.y = 1.1; shieldDome.visible = false;
   root.add(shieldDome);
 
+  const guardShield = makeGuardShield(elHex);
+  root.add(guardShield);
+  const stunHalo = makeStunHalo();
+  root.add(stunHalo);
+
   if (addShadowFn) addShadowFn(root, 0.68);
 
   return {
@@ -182,7 +188,7 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
     isVrm: !!vrm,
     vrm,
     root, body, model,
-    weapon, orb, glider, vision, heroAura, shieldDome,
+    weapon, orb, glider, vision, heroAura, shieldDome, guardShield, stunHalo,
     blinkTimer: 1.5 + Math.random() * 2.5,
     tempV: new THREE.Vector3(),
   };
@@ -190,8 +196,20 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
 
 export function animateRealisticHero(m, t, dt, state) {
   if (!m || !m.isGlb) return;
-  const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin } = state;
+  const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin, blocking, guardHeat = 0, stunned } = state;
   m.glider.visible = !!gliding;
+  if (m.guardShield) {
+    m.guardShield.visible = !!blocking && !stunned;
+    if (m.guardShield.visible && m.guardShield.userData?.mat) {
+      m.guardShield.userData.mat.uniforms.uTime.value = t;
+      m.guardShield.userData.mat.uniforms.uHeat.value = guardHeat;
+      m.guardShield.scale.setScalar(0.96 + Math.sin(t * 10) * 0.04);
+    }
+  }
+  if (m.stunHalo) {
+    m.stunHalo.visible = !!stunned;
+    if (stunned) { m.stunHalo.rotation.y = t * 5.2; m.stunHalo.position.y = 2.15 + Math.sin(t * 8) * 0.06; }
+  }
   if (m.orb) {
     m.orb.position.y = 1.46 + Math.sin(t * 3.6) * 0.14;
     m.orb.rotation.y = t * 2.6;
@@ -224,7 +242,33 @@ export function animateRealisticHero(m, t, dt, state) {
     const sw = moving ? Math.sin(t * spd) * amp : 0;
     const breath = Math.sin(t * 2.2) * 0.025;
 
-    if (gliding) {
+    m.body.rotation.z = 0;
+    if (stunned) {
+      // Tư thế choáng váng lảo đảo sau khi trúng đòn nặng hoặc vỡ giáp!
+      const sway = Math.sin(t * 7.5);
+      m.body.rotation.x = 0.24; m.body.rotation.z = sway * 0.14; m.body.position.y = -0.04;
+      if (spine) spine.rotation.set(0.28, sway * 0.18, sway * 0.12);
+      if (head) head.rotation.set(0.32, Math.sin(t * 6) * 0.35, sway * 0.22);
+      if (armL) armL.rotation.set(0.35, 0, -1.05);
+      if (armR) armR.rotation.set(0.35, 0, 1.05);
+      if (legL) legL.rotation.set(-0.18, 0, -0.06);
+      if (legR) legR.rotation.set(0.18, 0, 0.06);
+    } else if (blocking) {
+      // Tư thế thủ kiếm/khiên chắn ngang ngực chuẩn chiến đấu!
+      m.body.rotation.x = 0.14; m.body.rotation.z = 0; m.body.position.y = -0.06;
+      if (spine) spine.rotation.set(0.12, -0.35, 0);
+      if (chest) chest.rotation.set(0.08, -0.25, 0);
+      if (head) head.rotation.set(-0.08, 0.35, 0);
+      if (armR) armR.rotation.set(-1.18, 0.85, 0.55);
+      if (foreR) foreR.rotation.set(0, -1.15, 0);
+      if (armL) armL.rotation.set(-1.05, -0.65, -0.65);
+      if (foreL) foreL.rotation.set(0, 0.95, 0);
+      if (legL) legL.rotation.set(-0.34, 0, -0.08);
+      if (kneeL) kneeL.rotation.set(0.45, 0, 0);
+      if (legR) legR.rotation.set(0.28, 0, 0.08);
+      if (kneeR) kneeR.rotation.set(0.35, 0, 0);
+    } else if (gliding) {
+      m.body.rotation.z = 0;
       m.body.rotation.x = 0.50; m.body.position.y = 0;
       if (armL) armL.rotation.set(0.15, 0, -0.15);
       if (armR) armR.rotation.set(0.15, 0, 0.15);
@@ -311,6 +355,7 @@ export function animateRealisticHero(m, t, dt, state) {
         if (armL) armL.rotation.set(-1.85 + eOut * 1.9, 0, -0.45);
       }
     } else {
+      m.body.rotation.z = 0;
       m.body.rotation.x = sprinting && moving ? 0.16 : 0;
       m.body.position.y = moving ? Math.abs(Math.sin(t * spd)) * 0.05 : 0;
       if (spine) spine.rotation.set(breath + (moving ? 0.05 : 0), 0, 0);
@@ -331,8 +376,8 @@ export function animateRealisticHero(m, t, dt, state) {
       let blink = 0;
       if (m.blinkTimer <= 0.12 && m.blinkTimer > 0) blink = Math.sin((m.blinkTimer / 0.12) * Math.PI);
       else if (m.blinkTimer <= 0) m.blinkTimer = 2.6 + Math.random() * 3.0;
-      vrm.expressionManager.setValue('blink', blink);
-      vrm.expressionManager.setValue('happy', qPoseT > 0 ? 0.0 : 0.28);
+      vrm.expressionManager.setValue('blink', stunned ? 0.85 : blink);
+      vrm.expressionManager.setValue('happy', (qPoseT > 0 || blocking || stunned) ? 0.0 : 0.28);
     }
     vrm.update(dt);
 
@@ -346,6 +391,7 @@ export function animateRealisticHero(m, t, dt, state) {
         m.root.worldToLocal(m.tempV);
         m.weapon.position.copy(m.tempV);
         if (isBow) { m.weapon.position.z += 0.08; m.weapon.rotation.set(0, 0, 0); }
+        else if (blocking) m.weapon.rotation.set(0.25, 0.4, 1.25);
         else if (plunging) m.weapon.rotation.set(Math.PI, 0, 0);
         else if (qPoseT > 0) m.weapon.rotation.set(0.05, 0, 0.1);
         else if (atkAnim > 0) {

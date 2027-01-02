@@ -113,6 +113,30 @@ class SoundEngine {
         this.tone(180, 0.34, 'sine', 0.18, null, 0, -120);
         [880, 1174, 1568, 2093].forEach((f, idx) => this.tone(f, 0.55, 'sine', 0.09, this.revSend, idx * 0.045));
         break;
+      case 'block':
+        // Crisp steel-on-shield guard thud!
+        this.noise(0.11, 2200, 620, 0.16, 2.5);
+        this.tone(240, 0.14, 'triangle', 0.16, null, 0, -110);
+        this.tone(680, 0.11, 'sine', 0.09, null, 0, -180);
+        break;
+      case 'parry':
+        // Iconic Sekiro / Genshin metallic katana PERFECT PARRY ring!
+        this.noise(0.16, 5200, 1400, 0.18, 3.2);
+        this.tone(140, 0.28, 'sine', 0.22, null, 0, -80);
+        [1046, 1568, 2349, 3136].forEach((f, idx) => this.tone(f, 0.62, 'triangle', 0.11, this.revSend, idx * 0.02));
+        break;
+      case 'stun':
+        // Heavy dizzying concussion boom + descending vertigo chime!
+        this.tone(95, 0.45, 'sawtooth', 0.18, null, 0, -52);
+        this.noise(0.28, 820, 160, 0.20, 1.4, 'lowpass');
+        [587, 466, 370].forEach((f, idx) => this.tone(f, 0.28, 'sine', 0.09, this.revSend, idx * 0.09));
+        break;
+      case 'guardBreak':
+        // Shattering shield crystal break!
+        this.noise(0.36, 4800, 320, 0.24, 1.8);
+        this.tone(110, 0.42, 'sawtooth', 0.22, null, 0, -68);
+        [1318, 988, 659, 440].forEach((f, idx) => this.tone(f, 0.26, 'square', 0.07, this.revSend, idx * 0.04));
+        break;
       case 'hit': this.noise(0.09, 2600, 700, 0.14, 2.0); this.tone(165, 0.11, 'sawtooth', 0.12, null, 0, -75); break;
       case 'switch': this.tone(523, 0.13, 'sine', 0.08); this.tone(784, 0.16, 'sine', 0.065, null, 0.04); break;
       case 'anemo': this.noise(0.45, 700, 3200, 0.16, 2.2); this.tone(420, 0.36, 'triangle', 0.10, null, 0, 420); this.tone(660, 0.32, 'sine', 0.08, null, 0.05, 240); break;

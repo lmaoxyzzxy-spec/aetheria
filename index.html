@@ -82,6 +82,8 @@
 <div id="lock-hint" class="hidden">Ctrl Trái: Mở chuột</div>
 <div id="combo-chip" class="hidden"><em id="combo-rank">S</em><b>×0</b><span>COMBO</span></div>
 <div id="counter-chip" class="hidden">⚡ PHẢN KÍCH +45% SÁT THƯƠNG</div>
+<div id="guard-chip" class="hidden">🛡 ĐANG ĐỠ ĐÒN · Đỡ đúng lúc để PHẢN ĐÒN!</div>
+<div id="stun-chip" class="hidden">💫 BỊ CHOÁNG! <b id="stun-sec">1.2s</b></div>
 
 <!-- Floating curved stamina wheel beside hero -->
 <svg id="stam-wheel" class="hidden" viewBox="0 0 64 64">
@@ -207,7 +209,7 @@
   <div id="hero-bar">
     <div id="hero-name"></div>
     <div class="hbar"><i id="hero-hp"></i><i id="hero-sh" class="sh-bar"></i><span id="hero-hp-txt">1000 / 1000</span></div>
-    <div class="h-sub" id="hero-hint">Di chuột: Xoay góc nhìn · Ctrl Trái: Mở/khóa chuột · Tab: Khóa mục tiêu · LMB: Đánh/Trọng kích · E/Q · L · F3</div>
+    <div class="h-sub" id="hero-hint">LMB: Đánh/Trọng kích · Chuột Phải / R: Đỡ Đòn &amp; Phản Đòn (Parry) · Shift: Né · E/Q · F2: Co-Op &amp; PvP · Ctrl Trái: Chuột</div>
   </div>
 
   <!-- Bottom Right: Circular Elemental Action Buttons -->
@@ -215,13 +217,15 @@
     <button class="act-btn act-atk" id="btn-atk" title="Đánh thường (Chuột trái / F)"><svg class="ic"><use href="#i-sword"/></svg><span>LMB</span></button>
     <button class="act-btn act-e" id="btn-e" title="Kỹ năng Nguyên tố (E)"><svg class="ic" id="ico-e"><use href="#i-anemo"/></svg><div class="acd" id="cd-e"></div><b id="txt-e"></b><span class="ak">E</span></button>
     <button class="act-btn act-q" id="btn-q" title="Kỹ năng Nộ (Q)"><svg class="ic" id="ico-q"><use href="#i-star"/></svg><div class="acd" id="cd-q"></div><b id="txt-q"></b><span class="ak">Q</span></button>
-    <button class="act-btn act-sm act-spr" id="btn-spr" title="Chạy nhanh / Lướt (Shift)"><svg class="ic sm"><use href="#i-sprint"/></svg><span class="ak">SHF</span></button>
+    <button class="act-btn act-sm act-spr" id="btn-spr" title="Chạy nhanh / Né Hoàn Hảo (Shift)"><svg class="ic sm"><use href="#i-sprint"/></svg><span class="ak">SHF</span></button>
+    <button class="act-btn act-sm act-blk" id="btn-blk" title="Giữ Đỡ Đòn / Đỡ Hoàn Hảo Parry (Chuột Phải hoặc R)"><svg class="ic sm"><use href="#i-shield"/></svg><span class="ak">R</span></button>
     <button class="act-btn act-sm act-jmp" id="btn-jmp" title="Nhảy / Bung Cánh Gió (Space)"><svg class="ic sm"><use href="#i-wing"/></svg><span class="ak">SPC</span></button>
   </div>
 
   <!-- Co-Op World Status Banner & Incoming Invite Popup & Live Chat -->
   <div id="coop-banner" class="hidden">
     <span id="coop-banner-txt">Đang ở Thế Giới riêng</span>
+    <button id="btn-pvp-toggle" class="pvp-btn hidden">⚔ Bật PvP</button>
     <button id="btn-leave-world" class="hidden">Về Thế Giới Của Tôi</button>
   </div>
   <div id="invite-popup" class="hidden">

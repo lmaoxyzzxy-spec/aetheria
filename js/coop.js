@@ -9,9 +9,11 @@ export function createCoopEngine(hooks) {
   let inviteChannel = null;
   let currentCode = null;
   let sendAccum = 0;
-  const remotes = new Map(); // userId -> { userId, name, gameId, ar, heroId, x,y,z,yaw, tx,ty,tz,tyaw, moving, sprinting, gliding, atkAnim, qPoseT, mesh, hpNode, lastSeen }
+  const remotes = new Map(); // userId -> { userId, name, gameId, ar, heroId, x,y,z,yaw, tx,ty,tz,tyaw, moving, sprinting, gliding, atkAnim, qPoseT, blocking, stunned, hp, maxHp, mesh, hpNode, lastSeen }
   const chatLog = [];
   let onlineMembers = [];
+  let pvpEnabled = false;
+  const pvpKills = new Map();
 
   function clearRemotes() {
     remotes.forEach((r) => {
@@ -29,8 +31,8 @@ export function createCoopEngine(hooks) {
       const mesh = hooks.createRemoteMesh(p.heroId || 'traveler');
       const hpNode = el(
         'div',
-        'w-coop-tag',
-        `<span class="wc-ar">AR ${p.ar || 1}</span><b>${p.name || 'Bạn bè'}</b>`
+        'w-coop-tag' + (pvpEnabled ? ' pvp' : ''),
+        `<div class="wc-row"><span class="wc-ar">AR ${p.ar || 1}</span><b>${p.name || 'Bạn bè'}</b><span class="wc-st"></span></div><div class="wc-hp"><i style="width:100%"></i></div>`
       );
       hooks.worldUiRoot().appendChild(hpNode);
       r = {
@@ -42,6 +44,7 @@ export function createCoopEngine(hooks) {
         x: p.x ?? 0, y: p.y ?? 7, z: p.z ?? 44, yaw: p.yaw ?? Math.PI,
         tx: p.x ?? 0, ty: p.y ?? 7, tz: p.z ?? 44, tyaw: p.yaw ?? Math.PI,
         moving: false, sprinting: false, gliding: false, atkAnim: 0, qPoseT: 0,
+        blocking: false, stunned: false, hp: 1000, maxHp: 1000,
         mesh, hpNode, lastSeen: performance.now(),
       };
       if (r.mesh) r.mesh.root.position.set(r.x, r.y, r.z);
@@ -120,6 +123,28 @@ export function createCoopEngine(hooks) {
         r.tx = payload.x; r.ty = payload.y; r.tz = payload.z; r.tyaw = payload.yaw;
         r.moving = !!payload.moving; r.sprinting = !!payload.sprinting; r.gliding = !!payload.gliding;
         r.atkAnim = payload.atkAnim || 0; r.qPoseT = payload.qPoseT || 0;
+        r.blocking = !!payload.blocking; r.stunned = !!payload.stunned;
+        if (payload.hp !== undefined) r.hp = payload.hp;
+        if (payload.maxHp) r.maxHp = payload.maxHp;
+      })
+      .on('broadcast', { event: 'pvpMode' }, ({ payload }) => {
+        pvpEnabled = !!payload?.enabled;
+        remotes.forEach((r) => r.hpNode?.classList.toggle('pvp', pvpEnabled));
+        hooks.onPvpModeChange?.(pvpEnabled, payload?.by || '');
+      })
+      .on('broadcast', { event: 'pvpHit' }, ({ payload }) => {
+        if (payload?.targetId === CLOUD.user?.id) hooks.onIncomingPvpHit?.(payload);
+      })
+      .on('broadcast', { event: 'pvpParried' }, ({ payload }) => {
+        if (payload?.targetId === CLOUD.user?.id) hooks.onParriedByRival?.(payload);
+      })
+      .on('broadcast', { event: 'pvpGuardFx' }, ({ payload }) => {
+        if (payload && payload.userId !== CLOUD.user?.id) hooks.onRemoteGuardFx?.(payload);
+      })
+      .on('broadcast', { event: 'pvpKo' }, ({ payload }) => {
+        if (!payload) return;
+        if (payload.winnerId) pvpKills.set(payload.winnerId, (pvpKills.get(payload.winnerId) || 0) + 1);
+        hooks.onPvpKo?.(payload);
       })
       .on('broadcast', { event: 'skill' }, ({ payload }) => {
         if (!payload || payload.userId === CLOUD.user?.id) return;
@@ -214,6 +239,38 @@ export function createCoopEngine(hooks) {
     worldChannel.send({ type: 'broadcast', event: 'chat', payload: msg });
   }
 
+  function setPvpMode(enabled) {
+    pvpEnabled = !!enabled;
+    remotes.forEach((r) => r.hpNode?.classList.toggle('pvp', pvpEnabled));
+    hooks.onPvpModeChange?.(pvpEnabled, CLOUD.profile?.display_name || '');
+    if (worldChannel && CLOUD.profile) {
+      worldChannel.send({ type: 'broadcast', event: 'pvpMode', payload: { enabled: pvpEnabled, by: CLOUD.profile.display_name } });
+    }
+  }
+  function sendPvpHit(targetId, dmg, elType, heavy, kb, sx, sz) {
+    if (!worldChannel || !CLOUD.user || !pvpEnabled) return;
+    worldChannel.send({
+      type: 'broadcast',
+      event: 'pvpHit',
+      payload: { targetId, fromId: CLOUD.user.id, fromName: CLOUD.profile?.display_name || 'Đối thủ', dmg, elType, heavy: !!heavy, kb, sx, sz },
+    });
+  }
+  function sendPvpParried(attackerId, x, y, z) {
+    if (!worldChannel || !CLOUD.user) return;
+    worldChannel.send({ type: 'broadcast', event: 'pvpParried', payload: { targetId: attackerId, byName: CLOUD.profile?.display_name || 'Đối thủ', x, y, z } });
+  }
+  function sendPvpGuardFx(kind, x, y, z) {
+    if (!worldChannel || !CLOUD.user) return;
+    worldChannel.send({ type: 'broadcast', event: 'pvpGuardFx', payload: { userId: CLOUD.user.id, kind, x, y, z } });
+  }
+  function sendPvpKo(winnerId, winnerName) {
+    if (!worldChannel || !CLOUD.user) return;
+    if (winnerId) pvpKills.set(winnerId, (pvpKills.get(winnerId) || 0) + 1);
+    const payload = { winnerId, winnerName, loserId: CLOUD.user.id, loserName: CLOUD.profile?.display_name || 'Bạn' };
+    hooks.onPvpKo?.(payload);
+    worldChannel.send({ type: 'broadcast', event: 'pvpKo', payload });
+  }
+
   function kickGuest(targetUserId) {
     if (!worldChannel || CLOUD.isGuest) return;
     worldChannel.send({ type: 'broadcast', event: 'kick', payload: { targetId: targetUserId } });
@@ -238,6 +295,7 @@ export function createCoopEngine(hooks) {
             x: st.x, y: st.y, z: st.z, yaw: st.yaw,
             moving: st.moving, sprinting: st.sprinting, gliding: st.gliding,
             atkAnim: st.atkAnim, qPoseT: st.qPoseT,
+            blocking: st.blocking, stunned: st.stunned, hp: st.hp, maxHp: st.maxHp,
           },
         });
       }
@@ -256,12 +314,19 @@ export function createCoopEngine(hooks) {
           moving: r.moving, sprinting: r.sprinting, gliding: r.gliding,
           climbing: false, swimming: false, atkAnim: r.atkAnim, atkStyle: 'n1',
           plunging: false, qPoseT: r.qPoseT, eHoldActive: false, spin: 0,
+          blocking: r.blocking, stunned: r.stunned,
         });
       }
       if (r.hpNode) {
-        const s = hooks.project(r.x, r.y + 2.35, r.z);
+        const s = hooks.project(r.x, r.y + 2.42, r.z);
         if (!s) r.hpNode.style.display = 'none';
-        else { r.hpNode.style.display = ''; r.hpNode.style.left = `${s.x}px`; r.hpNode.style.top = `${s.y}px`; }
+        else {
+          r.hpNode.style.display = ''; r.hpNode.style.left = `${s.x}px`; r.hpNode.style.top = `${s.y}px`;
+          const bar = r.hpNode.querySelector('.wc-hp i');
+          if (bar) bar.style.width = `${Math.max(0, Math.min(1, (r.hp || 0) / (r.maxHp || 1))) * 100}%`;
+          const stEl = r.hpNode.querySelector('.wc-st');
+          if (stEl) stEl.textContent = r.stunned ? '💫' : r.blocking ? '🛡' : '';
+        }
       }
     });
   }
@@ -269,6 +334,9 @@ export function createCoopEngine(hooks) {
   return {
     joinChannel, leaveChannel, startInviteListener, stopInviteListener,
     broadcastSkill, broadcastHit, sendChat, kickGuest, update,
+    setPvpMode, isPvp: () => pvpEnabled, sendPvpHit, sendPvpParried, sendPvpGuardFx, sendPvpKo,
+    getRemotes: () => [...remotes.values()],
+    getPvpKills: (uid) => pvpKills.get(uid) || 0,
     getMembers: () => onlineMembers,
     getChatLog: () => chatLog,
     getCurrentCode: () => currentCode,

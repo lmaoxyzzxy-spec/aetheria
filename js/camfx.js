@@ -76,5 +76,13 @@ export function skillCam(kind, id, elHex, hold = false) {
     camKick({ rumble: 0.26, fov: 6.5, roll: 0.075, radial: 0.14, aberr: 0.022, flash: [0xd2f8ff, 0.38], tint: [0x88ecff, 0.24, 0.42], slow: [0.20, 0.36], bloom: 0.36 });
   } else if (kind === 'crit') {
     camKick({ rumble: 0.14, fov: -1.2, aberr: 0.005 });
+  } else if (kind === 'block') {
+    camKick({ rumble: 0.24, fov: -2.2, aberr: 0.008, flash: [0x9cf4ff, 0.16] });
+  } else if (kind === 'parry') {
+    camKick({ rumble: 0.65, fov: -6.5, roll: 0.06, radial: 0.15, aberr: 0.024, flash: [0xffe88c, 0.44], tint: [0xffd866, 0.22, 0.38], slow: [0.18, 0.30], bloom: 0.42 });
+  } else if (kind === 'stun') {
+    camKick({ rumble: 0.85, fov: 6.0, roll: -0.11, radial: 0.12, aberr: 0.028, tint: [0xff4858, 0.26, 0.55], dark: 0.22 });
+  } else if (kind === 'guardBreak') {
+    camKick({ rumble: 1.25, fov: 8.5, roll: 0.14, radial: 0.18, aberr: 0.036, flash: [0xff5062, 0.45], tint: [0xff3248, 0.30, 0.65], slow: [0.22, 0.28], dark: 0.26 });
   }
 }

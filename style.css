@@ -76,6 +76,8 @@ button:active{transform:scale(.95)}
 #combo-chip b{font-family:var(--f-display);font-size:36px;line-height:.92;color:#fff7d6}
 #combo-chip span{font-size:10.5px;font-weight:800;letter-spacing:.18em;color:#fff}
 #counter-chip{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9;pointer-events:none;padding:4px 14px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.08em;color:#e6fcff;background:linear-gradient(90deg,rgba(20,58,88,.88),rgba(40,132,168,.88));border:1.5px solid #9cf8ff;box-shadow:0 0 18px rgba(130,240,255,.65);animation:pulseC .65s ease-in-out infinite}
+#guard-chip{position:fixed;left:50%;bottom:122px;transform:translateX(-50%);z-index:9;pointer-events:none;padding:4px 14px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.06em;color:#d6faff;background:rgba(16,44,72,.86);border:1.5px solid #6ee8ff;box-shadow:0 0 16px rgba(98,232,255,.55)}
+#stun-chip{position:fixed;left:50%;bottom:126px;transform:translateX(-50%);z-index:10;pointer-events:none;padding:6px 18px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.1em;color:#fff6c8;background:linear-gradient(90deg,rgba(168,24,38,.94),rgba(220,96,24,.94));border:2px solid #ffe46b;box-shadow:0 0 24px rgba(255,80,70,.85);animation:pulseC .42s ease-in-out infinite}
 @keyframes pulseC{50%{transform:translateX(-50%) scale(1.06)}}
 @keyframes comboPop{from{transform:scale(1.28)}to{transform:scale(1)}}
 
@@ -191,6 +193,8 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 @keyframes qReadyPulse{50%{box-shadow:0 0 32px 8px var(--qcol,#ffe27a),inset 0 0 18px var(--qcol,#ffe27a);transform:scale(1.05)}}
 .act-sm{width:40px;height:40px}
 .act-spr{right:8px;bottom:84px}
+.act-blk{right:134px;bottom:14px;border-color:#7ce8ff}
+.act-blk.on{background:rgba(48,170,220,.88);box-shadow:0 0 18px 3px rgba(100,235,255,.85);border-color:#fff}
 .act-jmp{right:134px;bottom:64px}
 .act-btn .ak{position:absolute;bottom:2px;font-size:8px;font-weight:800;color:var(--gold2);text-shadow:0 1px 3px #000}
 .act-btn .acd{position:absolute;left:0;right:0;bottom:0;height:0;background:rgba(10,14,26,.72)}
@@ -327,9 +331,11 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #account-chip:hover{background:rgba(42,56,88,.88);border-color:#fff}
 #tr-tools .btn-coop{border-color:#7ef7cc;color:#9cfce0;box-shadow:0 0 14px rgba(110,245,200,.42)}
 
-#coop-banner{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:11;display:inline-flex;align-items:center;gap:10px;padding:6px 14px;border-radius:999px;background:rgba(16,28,46,.88);border:1.5px solid #7ef7cc;color:#e6fff6;font-size:12px;font-weight:700;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.4);pointer-events:auto}
+#coop-banner{position:fixed;left:50%;top:62px;transform:translateX(-50%);z-index:11;display:inline-flex;align-items:center;gap:10px;padding:6px 14px;border-radius:999px;background:rgba(16,28,46,.88);border:1.5px solid #7ef7cc;color:#e6fff6;font-size:12px;font-weight:700;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.4);pointer-events:auto}
 #coop-banner button{padding:4px 11px;border-radius:999px;background:#ff7468;color:#fff;font-size:11px;font-weight:800}
-#invite-popup{position:fixed;right:18px;top:110px;z-index:35;width:min(320px,86vw);padding:13px 15px;border-radius:14px;background:linear-gradient(180deg,rgba(24,36,58,.96),rgba(14,20,34,.98));border:2px solid #7ef7cc;box-shadow:0 12px 34px rgba(0,0,0,.6);pointer-events:auto;animation:tin .25s ease}
+#coop-banner button.pvp-btn{background:linear-gradient(180deg,#ffbc52,#d95232);color:#fff}
+#coop-banner button.pvp-btn.on{background:linear-gradient(180deg,#ff3b5c,#9e142e);box-shadow:0 0 14px rgba(255,60,90,.75)}
+#invite-popup{position:fixed;left:50%;top:106px;transform:translateX(-50%);z-index:16;width:min(380px,92vw);padding:12px 15px;border-radius:14px;background:rgba(16,24,42,.95);border:1.5px solid var(--gold);box-shadow:0 12px 34px rgba(0,0,0,.62);pointer-events:auto}
 #inv-pop-txt{font-size:12.5px;font-weight:700;color:#fff;line-height:1.45;margin-bottom:9px}
 .inv-pop-btns{display:flex;gap:8px;justify-content:flex-end}
 .inv-no{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.12);color:#dce6f8;font-size:12px;font-weight:700}
@@ -341,8 +347,12 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #coop-chat-in{flex:1;min-width:0;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,14,24,.75);color:#fff;font:inherit;font-size:11.5px;outline:none;user-select:text;-webkit-user-select:text}
 #coop-chat-form button{padding:5px 10px;border-radius:8px;background:var(--gold);color:#201604;font-size:11px;font-weight:800}
 
-.w-coop-tag{position:absolute;transform:translate(-50%,-100%);display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:rgba(14,22,38,.82);border:1.5px solid #7ef7cc;font-size:11px;color:#fff;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.55)}
+.w-coop-tag{position:absolute;transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;gap:2px;padding:3px 9px;border-radius:10px;background:rgba(14,22,38,.86);border:1.5px solid #7ef7cc;font-size:11px;color:#fff;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.55)}
+.w-coop-tag.pvp{border-color:#ff5468;box-shadow:0 0 14px rgba(255,70,95,.55)}
+.w-coop-tag .wc-row{display:flex;align-items:center;gap:5px}
 .w-coop-tag .wc-ar{font-size:9.5px;font-weight:800;color:#ffe48c}
+.w-coop-tag .wc-hp{width:76px;height:4px;border-radius:99px;background:rgba(0,0,0,.55);overflow:hidden}
+.w-coop-tag .wc-hp i{display:block;height:100%;background:linear-gradient(90deg,#ff4858,#ff9468)}
 
 /* Dramatic Story Cinema Theater */
 #story-modal{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at 50% 45%,transparent 35%,rgba(8,12,24,.68) 100%);pointer-events:auto}
