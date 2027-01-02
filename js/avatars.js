@@ -64,11 +64,11 @@ function tintVrmHero(vrmScene, def, elHex, isDefaultVrm) {
       if (isDefaultVrm) {
         if (/eyeiris/.test(mn)) m.color.lerp(elCol, 0.45);
         else if (/hair/.test(mn)) {
-          if (def.id === 'traveler') m.color.setRGB(1.35, 1.18, 0.72); // bright warm anime blonde over chestnut tex
-          else if (def.id === 'diemly') m.color.setRGB(1.38, 0.42, 0.36);
-          else if (def.id === 'bangdao') m.color.setRGB(0.68, 1.15, 1.42);
-          else if (def.id === 'loivan') m.color.setRGB(0.95, 0.62, 1.35);
-          else m.color.copy(hairTint).multiplyScalar(1.25);
+          if (def.id === 'traveler') m.color.setRGB(1.85, 1.62, 0.82); // sunlit golden-blonde over chestnut tex
+          else if (def.id === 'diemly') m.color.setRGB(1.65, 0.34, 0.28); // fiery crimson
+          else if (def.id === 'bangdao') m.color.setRGB(0.45, 1.25, 1.85); // crystal cryo-blue
+          else if (def.id === 'loivan') m.color.setRGB(0.72, 0.38, 1.68); // deep Raiden electric violet
+          else m.color.copy(hairTint).multiplyScalar(1.35);
         } else if (/tops/.test(mn)) {
           m.color.lerp(outfitTint, 0.36);
         } else if (/bottoms|shoes/.test(mn)) {
@@ -155,6 +155,11 @@ export function animateRealisticHero(m, t, dt, state) {
   const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin } = state;
   m.glider.visible = !!gliding;
   if (m.orb) { m.orb.position.y = 1.44 + Math.sin(t * 3.5) * 0.14; m.orb.rotation.y = t * 2.8; }
+  // Pulse elemental weapon glow sleeve during combat / skills!
+  if (m.weapon?.userData?.bladeAura) {
+    const glow = (qPoseT > 0 || atkAnim > 0 || eHoldActive || spin > 0) ? 0.88 : 0.28 + Math.sin(t * 4.5) * 0.12;
+    m.weapon.userData.bladeAura.material.opacity = glow;
+  }
   m.vision.rotation.y = t * 2;
   m.body.rotation.y = spin > 0 ? t * 22 : 0;
 
