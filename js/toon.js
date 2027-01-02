@@ -159,32 +159,32 @@ export function createAnimeTextures(maxAniso = 8) {
   const grassDetail = toRepeatTex(gC, 76, 76, true, maxAniso);
   const grassNormal = toRepeatTex(heightToNormal(gH, 256, 256, 1.3), 76, 76, false, maxAniso);
 
-  // 2) Tán lá cây vẽ kiểu Ghibli / Genshin (nhánh lá rỗng thoáng khí + độ chuyển sáng-tối sâu!)
+  // 2) Tán lá cây vẽ kiểu Ghibli dày mịn, viền cụm bông mây rỗng thoáng & tâm đổ bóng 3D!
   const [lfC, lfg] = makeCanvas(256, 256);
   lfg.clearRect(0, 0, 256, 256);
-  for (let i = 0; i < 86; i++) {
-    const cluster = i % 5;
-    const ca = (cluster / 5) * TAU + 0.35, cr = cluster === 0 ? 10 : 54;
+  for (let i = 0; i < 128; i++) {
+    const cluster = i % 6;
+    const ca = (cluster / 6) * TAU + 0.2, cr = cluster === 0 ? 14 : 60;
     const cx = 128 + Math.cos(ca) * cr, cy = 128 + Math.sin(ca) * cr;
-    const a = hash2(i, 1, 61) * TAU, r = Math.sqrt(hash2(i, 2, 61)) * 52;
+    const a = hash2(i, 1, 61) * TAU, r = Math.sqrt(hash2(i, 2, 61)) * 46;
     const lx = cx + Math.cos(a) * r, ly = cy + Math.sin(a) * r;
-    const s = 15 + hash2(i, 3, 61) * 16;
-    // Strong painterly top-left sunlit -> deep cool inner shade (multiplied by tree color!)
-    const distC = Math.hypot(lx - 128, ly - 128) / 112;
-    const topLit = clamp((1 - ly / 245) * 0.68 + (1 - distC) * 0.16 + (hash2(i, 6, 61) - 0.5) * 0.25, 0, 1);
-    const rv = Math.floor(82 + topLit * 168);
-    const gv = Math.floor(108 + topLit * 144);
-    const bv = Math.floor(94 + topLit * 102);
+    const s = 16 + hash2(i, 3, 61) * 18;
+    const distC = Math.hypot(lx - 128, ly - 128) / 114;
+    // Soft bright sunlit crown/outer rim + lush darker inner cluster core
+    const topLit = clamp((1 - ly / 248) * 0.56 + distC * 0.26 + (hash2(i, 6, 61) - 0.5) * 0.22, 0, 1);
+    const rv = Math.floor(110 + topLit * 142);
+    const gv = Math.floor(136 + topLit * 116);
+    const bv = Math.floor(118 + topLit * 96);
     lfg.save(); lfg.translate(lx, ly); lfg.rotate(hash2(i, 5, 61) * TAU);
     lfg.fillStyle = `rgb(${rv},${gv},${bv})`;
     lfg.beginPath();
     lfg.moveTo(-s, 0);
-    lfg.quadraticCurveTo(0, -s * 0.72, s, 0);
-    lfg.quadraticCurveTo(0, s * 0.72, -s, 0);
+    lfg.quadraticCurveTo(0, -s * 0.80, s, 0);
+    lfg.quadraticCurveTo(0, s * 0.80, -s, 0);
     lfg.closePath(); lfg.fill();
-    lfg.strokeStyle = topLit > 0.55 ? 'rgba(255,255,220,.30)' : 'rgba(22,42,30,.28)';
-    lfg.lineWidth = 1.2;
-    lfg.beginPath(); lfg.moveTo(-s * 0.68, 0); lfg.lineTo(s * 0.68, 0); lfg.stroke();
+    lfg.strokeStyle = topLit > 0.56 ? 'rgba(255,255,220,.32)' : 'rgba(22,42,30,.22)';
+    lfg.lineWidth = 1.1;
+    lfg.beginPath(); lfg.moveTo(-s * 0.65, 0); lfg.lineTo(s * 0.65, 0); lfg.stroke();
     lfg.restore();
   }
   const leafMap = new THREE.CanvasTexture(lfC);
@@ -305,46 +305,62 @@ export function createAnimeTextures(maxAniso = 8) {
   }
   const wingTex = new THREE.CanvasTexture(wgC); wingTex.colorSpace = THREE.SRGBColorSpace;
 
-  return { grassDetail, grassNormal, leafMap, pineMap, grassCard, cityStone, cityNormal, roofTile, roofNormal, wallTex, barkMap, barkNormal, glowMap, wingTex };
+  // 11) Bóng tiếp đất mềm mại (Contact Shadow Blob) & cánh hoa bay tinh tế!
+  const [shC, shg] = makeCanvas(64, 64);
+  const sgr = shg.createRadialGradient(32, 32, 4, 32, 32, 30);
+  sgr.addColorStop(0, 'rgba(24,38,56,0.48)'); sgr.addColorStop(0.55, 'rgba(28,44,64,0.22)'); sgr.addColorStop(1, 'rgba(28,44,64,0.0)');
+  shg.fillStyle = sgr; shg.fillRect(0, 0, 64, 64);
+  const shadowBlobTex = new THREE.CanvasTexture(shC);
+
+  const [ptC, ptg] = makeCanvas(64, 64);
+  ptg.clearRect(0, 0, 64, 64);
+  ptg.fillStyle = '#ffffff';
+  ptg.beginPath(); ptg.moveTo(10, 32); ptg.quadraticCurveTo(32, 12, 54, 32); ptg.quadraticCurveTo(32, 52, 10, 32); ptg.fill();
+  const petalTex = new THREE.CanvasTexture(ptC); petalTex.colorSpace = THREE.SRGBColorSpace;
+
+  return { grassDetail, grassNormal, leafMap, pineMap, grassCard, cityStone, cityNormal, roofTile, roofNormal, wallTex, barkMap, barkNormal, glowMap, wingTex, shadowBlobTex, petalTex };
 }
 
-/* Tạo mắt Anime 128×128 siêu sắc nét theo màu nguyên tố! */
+/* Tạo mắt Anime 256×256 sắc nét kiểu Genshin với sao lấp lánh & mống mắt sâu! */
 const eyeCache = new Map();
 export function makeAnimeEyeTex(colorHex) {
   if (eyeCache.has(colorHex)) return eyeCache.get(colorHex);
-  const [c, g] = makeCanvas(128, 128);
-  g.clearRect(0, 0, 128, 128);
+  const [c, g] = makeCanvas(256, 256);
+  g.clearRect(0, 0, 256, 256);
   // Crisp soft-edged sclera
-  g.fillStyle = '#fffaf4';
-  g.beginPath(); g.ellipse(64, 70, 48, 42, 0, 0, TAU); g.fill();
+  g.fillStyle = '#fffaf5';
+  g.beginPath(); g.ellipse(128, 138, 96, 84, 0, 0, TAU); g.fill();
+  // Slight warm upper-eyelid shadow on sclera
+  const sg = g.createLinearGradient(128, 54, 128, 138);
+  sg.addColorStop(0, 'rgba(130,115,145,.32)'); sg.addColorStop(1, 'rgba(130,115,145,0)');
+  g.fillStyle = sg; g.beginPath(); g.ellipse(128, 138, 96, 84, 0, 0, TAU); g.fill();
   // Deep jewel iris gradient
   const hex = '#' + colorHex.toString(16).padStart(6, '0');
-  const darkCol = new THREE.Color(colorHex).multiplyScalar(0.32);
-  const lightCol = new THREE.Color(colorHex).lerp(new THREE.Color(0xfffbe6), 0.58);
-  const ig = g.createLinearGradient(64, 28, 64, 108);
+  const darkCol = new THREE.Color(colorHex).multiplyScalar(0.24);
+  const lightCol = new THREE.Color(colorHex).lerp(new THREE.Color(0xfffde6), 0.68);
+  const ig = g.createLinearGradient(128, 54, 128, 214);
   ig.addColorStop(0, '#' + darkCol.getHexString());
-  ig.addColorStop(0.5, hex);
+  ig.addColorStop(0.46, hex);
   ig.addColorStop(1, '#' + lightCol.getHexString());
-  g.fillStyle = ig; g.beginPath(); g.ellipse(64, 68, 34, 38, 0, 0, TAU); g.fill();
-  // Inner iris ring glow
-  g.strokeStyle = 'rgba(255,255,240,.65)'; g.lineWidth = 4;
-  g.beginPath(); g.arc(64, 74, 22, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
-  // Pupil
-  g.fillStyle = '#181422'; g.beginPath(); g.ellipse(64, 66, 13, 17, 0, 0, TAU); g.fill();
-  // Glossy anime catchlights
+  g.fillStyle = ig; g.beginPath(); g.ellipse(128, 136, 70, 78, 0, 0, TAU); g.fill();
+  // Crisp iris outline & glowing lower crescent
+  g.strokeStyle = '#' + darkCol.getHexString(); g.lineWidth = 6;
+  g.beginPath(); g.ellipse(128, 136, 70, 78, 0, 0, TAU); g.stroke();
+  g.strokeStyle = 'rgba(255,255,240,.82)'; g.lineWidth = 10; g.lineCap = 'round';
+  g.beginPath(); g.arc(128, 148, 46, Math.PI * 0.14, Math.PI * 0.86); g.stroke();
+  // Pupil + tiny 4-point star sparkle
+  g.fillStyle = '#14101f'; g.beginPath(); g.ellipse(128, 132, 26, 35, 0, 0, TAU); g.fill();
   g.fillStyle = '#ffffff';
-  g.beginPath(); g.ellipse(46, 48, 11, 10, -0.3, 0, TAU); g.fill();
-  g.beginPath(); g.arc(81, 86, 6, 0, TAU); g.fill();
-  // Thick sculpted upper lash + subtle corner flick
-  g.strokeStyle = '#241a24'; g.lineWidth = 13; g.lineCap = 'round';
-  g.beginPath(); g.arc(64, 74, 48, Math.PI * 1.1, Math.PI * 1.9); g.stroke();
-  // Lower thin lash shadow
-  g.strokeStyle = 'rgba(58,38,44,.45)'; g.lineWidth = 3.5;
-  g.beginPath(); g.arc(64, 68, 42, Math.PI * 0.28, Math.PI * 0.72); g.stroke();
-  // Delicate brow arch
-  g.strokeStyle = '#4f3a32'; g.lineWidth = 5.5;
-  g.beginPath(); g.moveTo(26, 20); g.quadraticCurveTo(64, 8, 102, 22); g.stroke();
-  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace;
+  g.beginPath(); g.ellipse(90, 96, 23, 21, -0.32, 0, TAU); g.fill();
+  g.beginPath(); g.arc(162, 174, 12, 0, TAU); g.fill();
+  g.fillStyle = 'rgba(255,250,210,.9)';
+  g.beginPath(); g.moveTo(156, 94); g.lineTo(161, 107); g.lineTo(174, 112); g.lineTo(161, 117); g.lineTo(156, 130); g.lineTo(151, 117); g.lineTo(138, 112); g.lineTo(151, 107); g.closePath(); g.fill();
+  // Thick sculpted upper lash + dainty side wing
+  g.strokeStyle = '#241822'; g.lineWidth = 26; g.lineCap = 'round';
+  g.beginPath(); g.arc(128, 148, 96, Math.PI * 1.10, Math.PI * 1.90); g.stroke();
+  g.strokeStyle = 'rgba(58,38,44,.42)'; g.lineWidth = 7;
+  g.beginPath(); g.arc(128, 136, 86, Math.PI * 0.28, Math.PI * 0.72); g.stroke();
+  const tx = new THREE.CanvasTexture(c); tx.colorSpace = THREE.SRGBColorSpace; tx.anisotropy = 4;
   eyeCache.set(colorHex, tx);
   return tx;
 }
@@ -365,13 +381,13 @@ export function createAnimeSky() {
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     uniforms: {
-      uTop: { value: new THREE.Color(0x145ed4) },
-      uMid: { value: new THREE.Color(0x47a4f7) },
-      uHor: { value: new THREE.Color(0xd2eeff) },
-      uSunDir: { value: new THREE.Vector3(0.45, 0.52, -0.72).normalize() },
-      uSunCol: { value: new THREE.Color(0xfff4cf) },
+      uTop: { value: new THREE.Color(0x0d54d4) },
+      uMid: { value: new THREE.Color(0x3b9ff8) },
+      uHor: { value: new THREE.Color(0xc2ecff) },
+      uSunDir: { value: new THREE.Vector3(0.45, 0.54, -0.71).normalize() },
+      uSunCol: { value: new THREE.Color(0xfff5d4) },
       uCloudTop: { value: new THREE.Color(0xffffff) },
-      uCloudBot: { value: new THREE.Color(0x96bfe8) },
+      uCloudBot: { value: new THREE.Color(0x88b6ea) },
       uStars: { value: 0.0 },
       uTime: { value: 0.0 },
     },
@@ -394,19 +410,20 @@ export function createAnimeSky() {
         col += uSunCol * pow(sd, 7.0) * 0.36;
         col += uSunCol * pow(sd, 120.0) * 0.65;
         col += uSunCol * smoothstep(0.9968, 0.9992, sd) * 1.6;
-        // 2 tầng mây Cumulus vẽ anime sắc nét (sáng viền trên + bóng xanh tím dưới)
-        if (d.y > 0.02) {
-          vec2 cuv1 = d.xz / (d.y + 0.20) * 1.05 + vec2(uTime * 0.008, uTime * 0.003);
+        // 2 tầng mây Cumulus vẽ anime sắc nét (sáng viền vàng kem trên + bóng xanh tím dưới!)
+        if (d.y > 0.015) {
+          vec2 cuv1 = d.xz / (d.y + 0.17) * 0.96 + vec2(uTime * 0.011, uTime * 0.005);
           float cl1 = fbm(cuv1);
-          float clSh = fbm(cuv1 + sun.xz * 0.095);
-          float edge1 = smoothstep(0.41, 0.49, cl1) * smoothstep(0.02, 0.13, d.y);
-          float lit1 = smoothstep(0.22, 0.62, cl1 - clSh * 0.5 + 0.45);
-          vec3 cc1 = mix(uCloudBot, uCloudTop + uSunCol * 0.25 * pow(sd, 3.0), lit1);
-          col = mix(col, cc1, edge1 * 0.96);
-          // mây sợi mỏng tầng cao
-          vec2 cuv2 = d.xz / (d.y + 0.45) * 2.2 - vec2(uTime * 0.005, 0.0);
-          float wispy = smoothstep(0.56, 0.78, fbm(cuv2)) * smoothstep(0.18, 0.5, d.y);
-          col = mix(col, uCloudTop, wispy * 0.32);
+          float clSh = fbm(cuv1 + sun.xz * 0.11);
+          float edge1 = smoothstep(0.39, 0.48, cl1) * smoothstep(0.015, 0.12, d.y);
+          float lit1 = smoothstep(0.18, 0.60, cl1 - clSh * 0.52 + 0.46);
+          float silverLining = smoothstep(0.38, 0.54, cl1) * (1.0 - smoothstep(0.54, 0.66, cl1)) * pow(sd, 2.0);
+          vec3 cc1 = mix(uCloudBot, uCloudTop + uSunCol * 0.28 * pow(sd, 2.6), lit1) + uSunCol * silverLining * 0.42;
+          col = mix(col, cc1, edge1 * 0.97);
+          // mây sợi mỏng tầng cao kiểu Makoto Shinkai
+          vec2 cuv2 = d.xz / (d.y + 0.42) * 2.1 - vec2(uTime * 0.006, 0.0);
+          float wispy = smoothstep(0.54, 0.78, fbm(cuv2)) * smoothstep(0.14, 0.48, d.y);
+          col = mix(col, mix(uCloudTop, uSunCol, 0.25 * pow(sd, 2.0)), wispy * 0.36);
         }
         if (uStars > 0.01 && h > 0.05) {
           float mw = exp(-pow(d.x * 0.72 + d.z * 0.48 - 0.1, 2.0) * 9.0);
@@ -481,7 +498,7 @@ export function createAnimeWater(worldSize, waterY, getHeight) {
   return mesh;
 }
 
-/* Shader thác nước chảy cuộn trắng xóa */
+/* Shader thác nước chảy cuộn dọc tự nhiên bằng fBM (KHÔNG còn sọc zíc zắc chữ W!) */
 export function makeWaterfallMat() {
   return new THREE.ShaderMaterial({
     transparent: true, side: THREE.DoubleSide, depthWrite: false,
@@ -489,13 +506,19 @@ export function makeWaterfallMat() {
     vertexShader: `varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform float uTime; varying vec2 vUv;
+      float wHash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
+      float wNoise(vec2 p){ vec2 i=floor(p),f=fract(p); vec2 u=f*f*(3.0-2.0*f); return mix(mix(wHash(i),wHash(i+vec2(1,0)),u.x),mix(wHash(i+vec2(0,1)),wHash(i+vec2(1,1)),u.x),u.y); }
       void main() {
-        float streak = sin(vUv.x * 26.0) * 0.5 + 0.5;
-        float flow = sin(vUv.y * 18.0 + uTime * 6.5 + streak * 3.0) * 0.5 + 0.5;
-        float foam = smoothstep(0.45, 0.9, flow) * 0.75 + smoothstep(0.18, 0.0, vUv.y) * 0.85 + smoothstep(0.85, 1.0, vUv.y) * 0.4;
-        vec3 col = mix(vec3(0.32, 0.80, 0.98), vec3(0.98, 1.0, 1.0), clamp(foam, 0.0, 1.0));
-        float side = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-        gl_FragColor = vec4(col, side * (0.68 + foam * 0.3));
+        float n1 = wNoise(vec2(vUv.x * 11.0, vUv.y * 3.4 + uTime * 2.2));
+        float n2 = wNoise(vec2(vUv.x * 22.0 + 3.1, vUv.y * 6.0 + uTime * 3.8));
+        float ribbons = smoothstep(0.36, 0.78, n1 * 0.65 + n2 * 0.35);
+        float splashBot = smoothstep(0.24, 0.0, vUv.y);
+        float crestTop = smoothstep(0.84, 1.0, vUv.y);
+        float foam = clamp(ribbons * 0.72 + splashBot * 0.92 + crestTop * 0.55, 0.0, 1.0);
+        vec3 col = mix(vec3(0.22, 0.70, 0.94), vec3(0.95, 0.99, 1.0), foam);
+        float side = smoothstep(0.0, 0.22, vUv.x) * smoothstep(1.0, 0.78, vUv.x);
+        float topFade = smoothstep(1.0, 0.88, vUv.y);
+        gl_FragColor = vec4(col, side * topFade * (0.58 + foam * 0.38));
       }
     `,
   });
