@@ -62,6 +62,8 @@
   <symbol id="i-ore" viewBox="0 0 24 24"><path d="m7 4 10-1 4 7-4 10H7L3 11l4-7Z"/></symbol>
   <symbol id="i-teleport" viewBox="0 0 24 24"><path d="M12 2 15.5 9.5 12 22 8.5 9.5 12 2ZM4 12h16"/></symbol>
   <symbol id="i-statue" viewBox="0 0 24 24"><path d="M12 2 16 7l-4 10-4-10 4-5ZM6 21h12M8 18h8"/></symbol>
+  <symbol id="i-forge" viewBox="0 0 24 24"><path d="M4 13h16v3H4v-3Zm2 3 2 5h8l2-5M14 4l5 5-3 3-5-5 3-3ZM9 9l-5 5"/></symbol>
+  <symbol id="i-event" viewBox="0 0 24 24"><path d="M12 2 14.8 8.2 21.5 9l-5 4.4 1.5 6.6L12 16.6 6 20l1.5-6.6-5-4.4 6.7-.8L12 2Z"/></symbol>
 </defs>
 </svg>
 
@@ -169,6 +171,7 @@
     </div>
     <div id="tl-side">
       <div id="ar-chip"><span class="ar-lbl">AR</span><b id="ar-val">1</b><div class="ar-bar"><i id="ar-fill"></i></div></div>
+      <div id="power-chip" title="Lực Chiến & Cấp Thế Giới — Cấp quái toàn map tăng tỉ lệ thuận với Lực Chiến của bạn!">⚔ <b id="cp-val">480</b> CP · <span id="wl-val">WL 0</span></div>
       <div id="res-row">
         <span class="res-pill primo" title="Nguyên Thạch (Cầu Nguyện)"><svg class="ic sm"><use href="#i-star"/></svg><b id="val-primo">0</b></span>
         <span class="res-pill mora" title="Mora"><span class="coin-dot"></span><b id="val-mora">0</b></span>
@@ -183,6 +186,8 @@
 
   <!-- Top Right: Icon Bar (Genshin style!) -->
   <div id="tr-tools">
+    <button data-panel="events" title="Sự Kiện Thế Giới Kiếm Đồ & Cửa Hàng Sự Kiện (T)" class="btn-event"><svg class="ic sm"><use href="#i-event"/></svg><span>T</span></button>
+    <button data-panel="craft" title="Lò Rèn, Craft Đồ & Chế Tạo Kỹ Năng (K)" class="btn-craft"><svg class="ic sm"><use href="#i-forge"/></svg><span>K</span></button>
     <button data-panel="coop" title="Thế Giới Riêng &amp; Mời Bạn Bè Co-Op (F2)" class="btn-coop"><svg class="ic sm"><use href="#i-team"/></svg><span>F2</span></button>
     <button data-panel="wish" title="Cầu Nguyện Tinh Tú (F3)" class="btn-wish"><svg class="ic sm"><use href="#i-wish"/></svg><span>F3</span></button>
     <button data-panel="party" title="Thiết lập đội hình 4/8 (L)"><svg class="ic sm"><use href="#i-team"/></svg><span>L</span></button>
@@ -209,7 +214,7 @@
   <div id="hero-bar">
     <div id="hero-name"></div>
     <div class="hbar"><i id="hero-hp"></i><i id="hero-sh" class="sh-bar"></i><span id="hero-hp-txt">1000 / 1000</span></div>
-    <div class="h-sub" id="hero-hint">LMB: Đánh/Trọng kích · Chuột Phải / R: Đỡ Đòn &amp; Phản Đòn (Parry) · Shift: Né · E/Q · F2: Co-Op &amp; PvP · Ctrl Trái: Chuột</div>
+    <div class="h-sub" id="hero-hint">LMB: Đánh · Chuột Phải/R: Block &amp; Parry · E/Q · V: Kỹ Năng Chế Tạo · K: Lò Rèn · T: Sự Kiện · C: Build · F2: PvP</div>
   </div>
 
   <!-- Bottom Right: Circular Elemental Action Buttons -->
@@ -217,9 +222,16 @@
     <button class="act-btn act-atk" id="btn-atk" title="Đánh thường (Chuột trái / F)"><svg class="ic"><use href="#i-sword"/></svg><span>LMB</span></button>
     <button class="act-btn act-e" id="btn-e" title="Kỹ năng Nguyên tố (E)"><svg class="ic" id="ico-e"><use href="#i-anemo"/></svg><div class="acd" id="cd-e"></div><b id="txt-e"></b><span class="ak">E</span></button>
     <button class="act-btn act-q" id="btn-q" title="Kỹ năng Nộ (Q)"><svg class="ic" id="ico-q"><use href="#i-star"/></svg><div class="acd" id="cd-q"></div><b id="txt-q"></b><span class="ak">Q</span></button>
+    <button class="act-btn act-sm act-v" id="btn-v" title="Kỹ năng Chế Tạo (V) — Mở Lò Rèn [K] để chế tạo!"><svg class="ic sm" id="ico-v"><use href="#i-forge"/></svg><div class="acd" id="cd-v"></div><b id="txt-v"></b><span class="ak">V</span></button>
     <button class="act-btn act-sm act-spr" id="btn-spr" title="Chạy nhanh / Né Hoàn Hảo (Shift)"><svg class="ic sm"><use href="#i-sprint"/></svg><span class="ak">SHF</span></button>
     <button class="act-btn act-sm act-blk" id="btn-blk" title="Giữ Đỡ Đòn / Đỡ Hoàn Hảo Parry (Chuột Phải hoặc R)"><svg class="ic sm"><use href="#i-shield"/></svg><span class="ak">R</span></button>
     <button class="act-btn act-sm act-jmp" id="btn-jmp" title="Nhảy / Bung Cánh Gió (Space)"><svg class="ic sm"><use href="#i-wing"/></svg><span class="ak">SPC</span></button>
+  </div>
+
+  <!-- Live World Event Banner -->
+  <div id="event-banner" class="hidden">
+    <span id="ev-ban-txt">⚔ Đấu Trường Luyện Ngục · Đợt 1/5</span>
+    <button id="ev-ban-cancel">Hủy</button>
   </div>
 
   <!-- Co-Op World Status Banner & Incoming Invite Popup & Live Chat -->

@@ -485,6 +485,26 @@ export function createEnemyModel(type, el) {
     const core = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 0.85, 1.8, 10), brass); core.position.y = 2.1; core.castShadow = true; body.add(core);
     const eye = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffa638 })); eye.position.set(0, 2.25, 0.92); body.add(eye);
     [-1.25, 1.25].forEach((ax) => { const arm = new THREE.Mesh(new THREE.BoxGeometry(0.65, 1.9, 0.65), brass); arm.position.set(ax, 2.0, 0.15); arm.castShadow = true; body.add(arm); });
+  } else if (type === 'void_knight') {
+    const armor = makeAnimeCharMat(0x281e3d, { m: 0.55, r: 0.34, rim: 0xc48aff, rimStr: 0.55 });
+    const glow = new THREE.MeshBasicMaterial({ color: 0xc48aff }); parts.mats.push(armor);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.36, 1.35, 8), armor); torso.position.y = 1.35; torso.castShadow = true; addOutline(torso, 1.03); body.add(torso);
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.38, 1), armor); head.position.y = 2.25; body.add(head);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.10, 0.12), glow); visor.position.set(0, 2.25, 0.32); body.add(visor);
+    [-0.36, 0.36].forEach((hx) => { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.65, 5), glow); sp.position.set(hx, 2.65, 0); sp.rotation.z = hx > 0 ? -0.42 : 0.42; body.add(sp); });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.1, 0.08), glow); blade.position.set(0.68, 1.45, 0.45); blade.rotation.x = 0.55; body.add(blade);
+  } else if (type === 'event_overlord') {
+    const darkM = makeAnimeCharMat(0x2e1222, { m: 0.5, r: 0.32, em: 0x520e1c, ei: 0.25, rim: 0xff5a42, rimStr: 0.6 });
+    const fireM = new THREE.MeshBasicMaterial({ color: 0xff6238 });
+    const crownM = new THREE.MeshBasicMaterial({ color: 0xffe066 }); parts.mats.push(darkM);
+    const torso = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 0.85, 2.8, 10), darkM); torso.position.y = 2.6; torso.castShadow = true; body.add(torso);
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.82, 1), darkM); head.position.y = 4.45; body.add(head);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.22, 0.25), crownM); eye.position.set(0, 4.5, 0.68); body.add(eye);
+    const halo = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.14, 6, 24), fireM); halo.position.set(0, 4.1, -0.8); body.add(halo); parts.halo = halo;
+    [-1.45, 1.45].forEach((sx) => {
+      const sh = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.8, 6), fireM); sh.position.set(sx, 3.6, 0); sh.rotation.z = sx > 0 ? -0.6 : 0.6; body.add(sh);
+    });
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 3.6, 0.14), fireM); blade.position.set(1.55, 2.5, 0.8); blade.rotation.x = 0.5; body.add(blade);
   } else if (type === 'boss') {
     const scaleM = makeAnimeCharMat(0x4c78c8, { m: 0.38, r: 0.36, env: 0.65, em: 0x261e48, ei: 0.18, rim: 0x9ceaff, rimStr: 0.42 });
     const crystalM = new THREE.MeshBasicMaterial({ color: 0xc278ff }); parts.mats.push(scaleM);
@@ -501,7 +521,7 @@ export function createEnemyModel(type, el) {
     parts.wingL = wingG(-1); parts.wingR = wingG(1); body.add(parts.wingL, parts.wingR);
     parts.tail = new THREE.Mesh(new THREE.ConeGeometry(0.8, 3.4, 7), scaleM); parts.tail.rotation.x = -Math.PI / 2; parts.tail.position.set(0, 4.0, -3.5); body.add(parts.tail);
   }
-  addContactShadow(root, type === 'boss' ? 4.2 : type === 'ruin_guard' ? 1.8 : 0.9);
+  addContactShadow(root, (type === 'boss' || type === 'event_overlord') ? 4.0 : type === 'ruin_guard' ? 1.8 : 0.95);
   return parts;
 }
 
@@ -509,6 +529,7 @@ export function animateEnemy(e, t) {
   const m = e.model; if (!m || e.frozen > 0) return;
   if (e.type.startsWith('slime_')) { const hop = Math.abs(Math.sin(t * 4.5 + e.seed)); m.body.position.y = hop * 0.45; m.body.scale.set(1 - hop * 0.1, 0.88 + hop * 0.24, 1 - hop * 0.1); }
   else if (e.type === 'boss') { const fl = Math.sin(t * 3.8) * 0.42; if (m.wingL) { m.wingL.rotation.z = fl; m.wingR.rotation.z = -fl; } m.body.position.y = Math.sin(t * 2.0) * 0.75; if (m.tail) m.tail.rotation.y = Math.sin(t * 3.2) * 0.25; }
+  else if (e.type === 'event_overlord') { m.body.position.y = Math.sin(t * 2.4) * 0.45; if (m.halo) m.halo.rotation.z = t * 2.4; }
   else m.body.position.y = e.state === 'chase' ? Math.abs(Math.sin(t * 9 + e.seed)) * 0.14 : Math.sin(t * 2.5 + e.seed) * 0.05;
   if (m.shieldMesh) m.shieldMesh.visible = e.shield > 0;
 }

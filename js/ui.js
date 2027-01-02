@@ -1,16 +1,22 @@
 'use strict';
-import { ELEMENTS, HERO_DEFS, ZONES, ITEMS, COOK_RECIPES, ARTIFACT_SLOTS, QUESTS, WEAPON_POOL, SHOP_ITEMS } from './data.js';
+import { ELEMENTS, HERO_DEFS, ZONES, ITEMS, COOK_RECIPES, ARTIFACT_SLOTS, ART_SETS, ART_SET_DEFS, QUESTS, WEAPON_POOL, SHOP_ITEMS } from './data.js';
 import { BANNERS, executeWish } from './wish.js';
 import { $, el, ico, clamp, TAU } from './core.js';
 import { WORLD_SIZE, WORLD_HALF, STATUE, CITY, ISLE, CRAG, SNOW, VOID, getHeight, getZone, WATER_Y } from './world.js';
 import { SFX } from './audio.js';
 import { CLOUD } from './cloud.js';
-import { STORY_ACTS, SIDE_STORIES, getActiveStoryAct } from './story.js';
+import { STORY_SAGAS, STORY_ACTS, SIDE_STORIES, getActiveStoryAct, getStoryAlignmentLabel } from './story.js';
+import {
+  BUILD_PRESETS, CRAFTED_ACTIVE_SKILLS, CRAFTED_PASSIVE_SKILLS, WEAPON_RECIPES, ALCHEMY_RECIPES,
+  artifactMainVal, weaponAtkVal, weaponCritVal, getSkillDef, getPassiveDef,
+} from './craft.js';
+import { WORLD_EVENTS, EVENT_MILESTONES, EVENT_SHOP } from './events.js';
 
 export function createUI(api) {
   const { G, getWorld, getHeroDef, switchHero, swapPartySlot, teleportTo, levelUpHero, upgradeTalent, equipWeapon, buyShopItem, claimMail, cookItem, useFood, questProg, saveGame, applyQuality, setClock, recalcHero } = api;
   const $panel = $('#panel'), $dlg = $('#dialog');
-  let curPanel = null, charTab = 'stats', bagTab = 'items', curHeroId = 'traveler';
+  let curPanel = null, charTab = 'stats', bagTab = 'items', craftTab = 'wp', evTab = 'live', curHeroId = 'traveler';
+  let artCraftSet = ART_SETS[0], artCraftSlot = ARTIFACT_SLOTS[0].id;
   let wishTab = 'char1', histPage = 0, revealTimer = null;
   let lastMiniAt = 0, lastTrackerHtml = '', lastAccTxt = '', lastCoordTxt = '', lastHeroName = '';
 
@@ -50,6 +56,9 @@ export function createUI(api) {
     const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elD = ELEMENTS[def.el];
     $('#ar-val').textContent = G.ar;
     $('#ar-fill').style.width = `${clamp(G.arXp / (180 + G.ar * 60), 0, 1) * 100}%`;
+    const cpEl = $('#cp-val'), wlEl = $('#wl-val');
+    if (cpEl) cpEl.textContent = `${G.power?.cp || 480}`;
+    if (wlEl) wlEl.textContent = `WL ${G.power?.wl || 0} · Quái +${G.power?.scaleLvlAdd || 0} Cấp`;
     $('#val-primo').textContent = G.primo;
     $('#val-mora').textContent = G.mora;
     $('#val-orbs').textContent = `${G.orbsTaken}/${getWorld().windOrbs.length}`;
@@ -71,6 +80,25 @@ export function createUI(api) {
     btnQ.classList.toggle('ready', qReady);
     $('#cd-q').style.height = qReady ? '0%' : `${clamp(1 - ah.energy / def.qCost, 0, 1) * 100}%`;
     $('#txt-q').textContent = qCd > 0 ? qCd.toFixed(1) : '';
+    const btnV = $('#btn-v');
+    if (btnV) {
+      const skId = G.skills?.active;
+      const skDef = skId ? getSkillDef(skId) : null;
+      const vCd = Math.max(0, G.skills?.activeCd || 0);
+      btnV.classList.toggle('empty', !skDef);
+      btnV.classList.toggle('ready', !!(skDef && vCd <= 0));
+      $('#ico-v').innerHTML = `<use href="#i-${skDef ? skDef.el : 'forge'}"/>`;
+      $('#cd-v').style.height = skDef ? `${clamp(vCd / skDef.cd, 0, 1) * 100}%` : '0%';
+      $('#txt-v').textContent = vCd > 0 ? vCd.toFixed(1) : '';
+    }
+    const evBan = $('#event-banner'), evTxt = $('#ev-ban-txt');
+    if (evBan && evTxt) {
+      const ev = api.getLiveEvent?.();
+      if (ev && G.state === 'play') {
+        evBan.classList.remove('hidden');
+        evTxt.textContent = ev.bannerText;
+      } else evBan.classList.add('hidden');
+    }
 
     const slots = document.querySelectorAll('.p-slot');
     G.party.forEach((h, i) => {
@@ -85,22 +113,25 @@ export function createUI(api) {
     else pr.classList.add('hidden');
 
     const bb = $('#bossbar');
-    if (G.boss && !G.boss.dead && Math.hypot(G.p.x - G.boss.x, G.p.z - G.boss.z) < 52) {
+    const activeBoss = (G.enemies || []).find((e) => !e.dead && (e.type === 'boss' || e.type === 'event_overlord') && Math.hypot(G.p.x - e.x, G.p.z - e.z) < 55);
+    if (activeBoss) {
       bb.classList.remove('hidden');
-      $('#boss-hp').style.width = `${clamp(G.boss.hp / G.boss.maxHp, 0, 1) * 100}%`;
-      $('#boss-auras').textContent = G.boss.aura ? ELEMENTS[G.boss.aura].badge : '';
-      $('#boss-sub').textContent = `Cấp 20 · ${Math.ceil(G.boss.hp)} / ${Math.ceil(G.boss.maxHp)}`;
+      $('#bname-txt').textContent = activeBoss.name.toUpperCase();
+      $('#boss-hp').style.width = `${clamp(activeBoss.hp / activeBoss.maxHp, 0, 1) * 100}%`;
+      $('#boss-auras').textContent = activeBoss.aura ? ELEMENTS[activeBoss.aura].badge : '';
+      $('#boss-sub').textContent = `Cấp ${activeBoss.lvl} (WL ${G.power?.wl || 0}) · ${Math.ceil(activeBoss.hp)} / ${Math.ceil(activeBoss.maxHp)}`;
     } else bb.classList.add('hidden');
 
     const act = getActiveStoryAct(G.story);
     let trHtml = '';
     if (act) {
       const distM = Math.round(Math.hypot(G.p.x - act.target.x, G.p.z - act.target.z));
-      trHtml = `<div class="tq">📖 ${act.chapter}: ${act.title}</div><div>${act.objective}</div><div style="color:#8cf7e0;font-weight:700;margin-top:2px">📍 ${act.target.label} · cách ${distM}m</div>`;
+      const progLine = act.progressText ? `<div style="color:#ffd878;font-size:10.5px;margin-top:2px">✦ ${act.progressText(G, getWorld())}</div>` : '';
+      trHtml = `<div class="tq">📖 ${act.chapter} (${act.act}/18): ${act.title}</div><div>${act.objective}</div>${progLine}<div style="color:#8cf7e0;font-weight:700;margin-top:2px">📍 ${act.target.label} · cách ${distM}m</div>`;
     } else {
       const q = QUESTS.find((qq) => !G.qDone[qq.id]);
       if (q) trHtml = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
-      else trHtml = `<div class="tq ok">🏆 Đã hoàn thành toàn bộ 6 Chương Cốt Truyện!</div><div>Khám phá vô tận &amp; Co-Op cùng bạn bè (F2).</div>`;
+      else trHtml = `<div class="tq ok">🏆 Đã hoàn thành toàn bộ 18 Chương Sử Thi!</div><div>Chinh phục WL 9, Sự Kiện [T] &amp; Đấu Trường PvP (F2).</div>`;
     }
     if (trHtml !== lastTrackerHtml) { lastTrackerHtml = trHtml; $('#tracker').innerHTML = trHtml; }
     const ac = $('#account-chip');
@@ -201,6 +232,8 @@ export function createUI(api) {
     else if (curPanel === 'map') renderMap();
     else if (curPanel === 'wish') renderWish();
     else if (curPanel === 'cook') renderCook();
+    else if (curPanel === 'craft') renderCraft();
+    else if (curPanel === 'events') renderEvents();
     else if (curPanel === 'coop') renderCoop();
     else if (curPanel === 'pause') renderPause();
     else if (curPanel === 'help') renderHelp();
@@ -232,72 +265,365 @@ export function createUI(api) {
     }));
   }
 
-  /* ----- Nhân Vật, Thiên Phú 1–10 & Cung Mệnh C1–C6 (Phím C) ----- */
+  /* ----- Nhân Vật, Lối Build, Thiên Phú 1–15, Vũ Khí, Thánh Di Vật & Kỹ Năng Chế Tạo (Phím C) ----- */
   function renderChar() {
     const h = G.roster.find((x) => x.id === curHeroId) || G.party[G.activeIdx];
     const def = getHeroDef(h.id), elD = ELEMENTS[def.el];
     if (!h.talents) h.talents = { na: 1, e: 1, q: 1 };
+    if (!h.loadouts) h.loadouts = [null, null, null];
     const tabs = G.roster.map((rh) => { const rd = getHeroDef(rh.id); return `<button data-hc="${rh.id}" class="${rh.id === h.id ? 'on' : ''}">${ico(rd.el, 'sm')}${rd.name}</button>`; }).join('');
     const subTabs = `<div class="tabs">
-      <button data-ct="stats" class="${charTab === 'stats' ? 'on' : ''}">Thuộc tính</button>
-      <button data-ct="tal" class="${charTab === 'tal' ? 'on' : ''}">Thiên phú</button>
-      <button data-ct="con" class="${charTab === 'con' ? 'on' : ''}">Cung mệnh (${h.constel}/6)</button>
-      <button data-ct="wp" class="${charTab === 'wp' ? 'on' : ''}">Vũ khí</button>
-      <button data-ct="art" class="${charTab === 'art' ? 'on' : ''}">Thánh Di Vật</button></div>`;
+      <button data-ct="stats" class="${charTab === 'stats' ? 'on' : ''}">Thuộc tính &amp; Build</button>
+      <button data-ct="tal" class="${charTab === 'tal' ? 'on' : ''}">Nâng Kỹ Năng (1–15)</button>
+      <button data-ct="cskill" class="${charTab === 'cskill' ? 'on' : ''}">Kỹ Năng Chế [V]</button>
+      <button data-ct="wp" class="${charTab === 'wp' ? 'on' : ''}">Vũ Khí</button>
+      <button data-ct="art" class="${charTab === 'art' ? 'on' : ''}">Thánh Di Vật (5 Ô)</button>
+      <button data-ct="con" class="${charTab === 'con' ? 'on' : ''}">Cung Mệnh (${h.constel}/6)</button></div>`;
     let body = '';
     if (charTab === 'stats') {
       const cost = 600 + h.lvl * 220;
+      const setBadges = (h.activeSets || []).length
+        ? h.activeSets.map((s) => `<span class="build-pill" style="border-color:${ART_SET_DEFS[s.name]?.color || '#ffe066'};color:${ART_SET_DEFS[s.name]?.color || '#ffe066'}">✦ ${s.name} (${s.count}/4)</span>`).join(' ')
+        : '<span style="font-size:11.5px;color:#9eb0d0">Chưa kích hoạt Bộ 2/4 món — mở Lò Rèn [K] chế Thánh Di Vật theo Bộ!</span>';
+      const loadoutHtml = [0, 1, 2].map((idx) => {
+        const lo = h.loadouts[idx];
+        return `<div style="display:flex;align-items:center;justify-content:space-between;gap:6px;padding:5px 8px;border-radius:8px;background:rgba(255,255,255,.05);font-size:11.5px">
+          <span><b>Loadout #${idx + 1}:</b> ${lo ? lo.label : 'Trống'}</span>
+          <div style="display:flex;gap:4px">
+            <button class="btn-gold" style="padding:3px 8px;font-size:10.5px" data-losave="${idx}">Lưu</button>
+            ${lo ? `<button class="btn-gold" style="padding:3px 8px;font-size:10.5px;background:#8cf7e0;color:#05241c" data-loload="${idx}">Nạp</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+      const presetHtml = BUILD_PRESETS.map((bp) => `<div class="item-card" style="border-color:${bp.color}">
+        <b style="color:${bp.color}">${bp.name}</b>
+        <div style="font-size:11px;color:#dce6f8">${bp.desc}</div>
+        <div style="font-size:10.5px;color:#ffd878">Bộ TDV: <b>${bp.set}</b> · Kỹ năng: ${getSkillDef(bp.recSkill)?.name || '—'}</div>
+        <button class="btn-gold" style="padding:4px 9px;font-size:11px;margin-top:3px" data-applybuild="${bp.id}">Tự Trang Bị Lối Build</button>
+      </div>`).join('');
       body = `<div class="char-grid">
         <div class="char-card" style="border-color:${elD.color}">
-          <div style="font-size:24px;font-family:var(--f-display);color:${elD.color};font-weight:700">${def.name} · ${'★'.repeat(def.star)}</div>
-          <div style="font-size:12px;color:#cdd6ec;margin-bottom:10px">Cấp ${h.lvl} · ${def.title} · C${h.constel}</div>
+          <div style="font-size:23px;font-family:var(--f-display);color:${elD.color};font-weight:700">${def.name} · ${'★'.repeat(def.star)}</div>
+          <div style="font-size:12px;color:#cdd6ec;margin-bottom:8px">Cấp ${h.lvl} · Lực Chiến: <b style="color:#ffe47a">${h.cp || 480} CP</b> · C${h.constel}</div>
           <div class="stat-row"><span>HP Tối đa</span><b>${Math.ceil(h.maxHp)}</b></div>
-          <div class="stat-row"><span>Tấn công</span><b>${Math.round(h.atk)}</b></div>
-          <div class="stat-row"><span>Phòng ngự</span><b>${Math.round(h.def)}</b></div>
-          <div class="stat-row"><span>Tỷ lệ Bạo kích</span><b>${Math.round(h.crit * 100)}%</b></div>
-          <div class="stat-row"><span>Vũ khí</span><b>${h.weapon.name} (${h.weapon.star}★)</b></div>
-          <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+          <div class="stat-row"><span>Tấn công (ATK)</span><b>${Math.round(h.atk)}</b></div>
+          <div class="stat-row"><span>Phòng ngự (DEF)</span><b>${Math.round(h.def)}</b></div>
+          <div class="stat-row"><span>Bạo kích / ST Bạo</span><b>${Math.round(h.crit * 100)}% / +${Math.round((h.critDmg || 0.65) * 100)}%</b></div>
+          <div class="stat-row"><span>Tinh Thông (EM) / Nạp (ER)</span><b>${h.em || 0} / ${Math.round((h.er || 1) * 100)}%</b></div>
+          <div class="stat-row"><span>Hút Máu / Đỡ Giảm ST</span><b>${Math.round((h.lifesteal || 0) * 100)}% / ${Math.round((h.blockMitigation || 0.78) * 100)}%</b></div>
+          <div class="stat-row"><span>Vũ khí</span><b>${h.weapon.name} (${h.weapon.star}★ · C.${h.weapon.lvl || 1} · R${h.weapon.refine || 1})</b></div>
+          <div style="margin-top:8px;display:flex;gap:6px;flex-wrap:wrap">${setBadges}</div>
+          <div style="margin-top:10px;display:flex;gap:7px;flex-wrap:wrap">
             <button class="btn-gold" id="btn-lvlup" ${G.mora < cost || h.lvl >= 90 ? 'disabled' : ''}>Tăng cấp (${cost} Mora)</button>
             <button class="btn-gold" id="btn-goparty">Đổi đội (L)</button>
+            <button class="btn-gold" id="btn-gocraft" style="background:#ffbc6b">⚒ Mở Lò Rèn (K)</button>
           </div>
         </div>
-        <div class="char-card">
-          <div style="font-weight:700;color:var(--gold2);margin-bottom:4px">Đánh thường / Trọng kích / Đáp đất</div>
-          <div style="font-size:12px;margin-bottom:10px;color:#dde5f5">Chuỗi ${def.combo.length} đòn · Giữ LMB: <b>${def.chargedName}</b> · Trên không: <b>${def.plungeName}</b></div>
-          <div style="font-weight:700;color:var(--gold2);margin-bottom:4px">Kỹ năng (E) · Nhấn: ${def.eTapName} / Giữ: ${def.eHoldName}</div>
-          <div style="font-size:12px;margin-bottom:10px;color:#dde5f5">${def.eDesc} (CD ${def.eCd}s / Giữ ${def.eHoldCd}s)</div>
-          <div style="font-weight:700;color:var(--gold2);margin-bottom:4px">Nộ (Q) · ${def.qName}</div>
-          <div style="font-size:12px;color:#dde5f5">${def.qDesc} (NL ${def.qCost}, CD ${def.qCd}s, duy trì ${def.qDur}s)</div>
-        </div></div>`;
+        <div class="char-card" style="display:flex;flex-direction:column;gap:8px">
+          <div style="font-weight:700;color:var(--gold2)">💾 Lưu / Chuyển Nhanh Bộ Đồ (Build Loadouts)</div>
+          ${loadoutHtml}
+          <div style="font-weight:700;color:#8cf7e0;margin-top:4px">🌍 Quy Luật Sức Mạnh Thế Giới (Scale Quái)</div>
+          <div style="font-size:11.5px;color:#dce6f8;line-height:1.5">
+            Tổng Lực Chiến đội: <b style="color:#ffe47a">${G.power?.cp || 480} CP</b> · Cấp Thế Giới: <b style="color:#7ef7cc">WL ${G.power?.wl || 0}</b><br>
+            Quái trong map của bạn đang tự tăng <b style="color:#ff9482">+${G.power?.scaleLvlAdd || 0} cấp</b> (HP ×${(G.power?.hpMult || 1).toFixed(2)}, Thưởng Mora ×${(G.power?.rewardMult || 1).toFixed(2)}) tỉ lệ thuận với sức mạnh của bạn!
+          </div>
+        </div>
+      </div>
+      <div style="font-size:12.5px;font-weight:700;color:var(--gold2);margin:12px 0 7px">🎯 6 LỐI BUILD ĐỒ CHUYÊN SÂU (KÍCH HOẠT TỪ BỘ THÁNH DI VẬT + KỸ NĂNG CHẾ TẠO)</div>
+      <div class="item-grid">${presetHtml}</div>`;
     } else if (charTab === 'tal') {
       const tDefs = [
-        { k: 'na', name: `Đánh thường · ${def.chargedName}`, bonus: `ST +${(h.talents.na - 1) * 10}%` },
-        { k: 'e', name: `E · ${def.eTapName} / ${def.eHoldName}`, bonus: `ST +${(h.talents.e - 1) * 12}%` },
-        { k: 'q', name: `Q · ${def.qName}`, bonus: `ST +${(h.talents.q - 1) * 14}%` },
+        { k: 'na', name: `Đánh thường / Trọng kích · ${def.chargedName}`, step: 11 },
+        { k: 'e', name: `Kỹ năng Nguyên tố [E] · ${def.eTapName} / ${def.eHoldName}`, step: 13 },
+        { k: 'q', name: `Kỹ năng Nộ [Q] · ${def.qName}`, step: 15 },
       ];
-      body = tDefs.map((t) => {
-        const lv = h.talents[t.k] || 1, cost = 800 + lv * 450;
-        return `<div class="talent-row"><div><b style="color:var(--gold2)">${t.name}</b><div style="font-size:11px;color:#b8e6ff">Cấp ${lv}/10 · ${t.bonus}</div></div><button class="btn-gold" data-tup="${t.k}" ${G.mora < cost || lv >= 10 ? 'disabled' : ''}>Nâng (${cost} Mora)</button></div>`;
-      }).join('');
+      const books = G.bag.talent_book || 0, cores = G.bag.boss_core || 0;
+      body = `<div style="font-size:12px;color:#b8e6ff;margin-bottom:10px">Sách Thiên Phú đang có: <b style="color:#9cf7a4">${books}</b> · Lõi Cổ Long: <b style="color:#ff7098">${cores}</b> · Đạt mốc <b>Cấp 6 / 10 / 15</b> giảm hồi chiêu kỹ năng!</div>` +
+        tDefs.map((t) => {
+          const lv = h.talents[t.k] || 1;
+          const moraCost = 700 + lv * 500;
+          const bookNeed = lv >= 3 ? Math.floor((lv - 1) / 2) : 0;
+          const coreNeed = lv >= 9 ? 1 : 0;
+          const ok = G.mora >= moraCost && books >= bookNeed && cores >= coreNeed && lv < 15;
+          const cdBonus = lv >= 15 ? ' · CD -20%' : lv >= 10 ? ' · CD -14%' : lv >= 6 ? ' · CD -8%' : '';
+          const matTxt = [moraCost + ' Mora', bookNeed ? `${bookNeed} Sách TP` : '', coreNeed ? `${coreNeed} Lõi Boss` : ''].filter(Boolean).join(' + ');
+          return `<div class="talent-row"><div><b style="color:var(--gold2)">${t.name}</b><div style="font-size:11.5px;color:#b8e6ff">Cấp ${lv}/15 · ST +${(lv - 1) * t.step}%${cdBonus}</div><div style="font-size:10.5px;color:#cfd9f0">Cần: ${matTxt}</div></div><button class="btn-gold" data-tup="${t.k}" ${ok ? '' : 'disabled'}>${lv >= 15 ? 'Tối đa' : 'Nâng Cấp'}</button></div>`;
+        }).join('');
+    } else if (charTab === 'cskill') {
+      const owned = G.skills?.owned || [], lvs = G.skills?.levels || {};
+      const actOwned = CRAFTED_ACTIVE_SKILLS.filter((s) => owned.includes(s.id));
+      const pasOwned = CRAFTED_PASSIVE_SKILLS.filter((p) => owned.includes(p.id));
+      const actHtml = actOwned.length ? actOwned.map((s) => {
+        const lv = lvs[s.id] || 1, eq = G.skills.active === s.id;
+        const mCost = 900 + lv * 650, scNeed = lv >= 3 ? 1 : 0;
+        const canUp = G.mora >= mCost && (G.bag.skill_scroll || 0) >= scNeed && lv < 10;
+        return `<div class="item-card" style="border-color:${eq ? '#ffe066' : ELEMENTS[s.el].color}">
+          <b style="color:${ELEMENTS[s.el].color}">${ico(s.el, 'sm')} ${s.name} (C.${lv}/10)</b>
+          <div style="font-size:11px;color:#dce6f8">${s.desc}</div>
+          <div style="font-size:10.5px;color:#ffd878">Hệ số: ${Math.round((s.baseMult + (lv - 1) * s.perLv) * 100)}% ATK · CD ${s.cd}s</div>
+          <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
+            <button class="btn-gold" style="padding:4px 9px;font-size:11px" data-eqsk="${s.id}" ${eq ? 'disabled' : ''}>${eq ? 'Đang gắn [V]' : 'Gắn vào [V]'}</button>
+            <button class="btn-gold" style="padding:4px 9px;font-size:11px;background:#8cf7e0;color:#05241c" data-upsk="${s.id}" ${canUp ? '' : 'disabled'}>${lv >= 10 ? 'MAX' : `Nâng (${mCost}M${scNeed ? '+1 Bí Kíp' : ''})`}</button>
+          </div>
+        </div>`;
+      }).join('') : '<div style="font-size:12px;color:#b8c8e8">Bạn chưa chế tạo Kỹ Năng Chủ Động [V] nào! Mở <b>Lò Rèn [K] -> Chế Tạo Kỹ Năng</b> để tự tạo chiêu thức mới!</div>';
+      const pasHtml = pasOwned.length ? pasOwned.map((p) => {
+        const lv = lvs[p.id] || 1, eq = (G.skills.passives || []).includes(p.id);
+        const mCost = 850 + lv * 550, scNeed = lv >= 3 ? 1 : 0;
+        const canUp = G.mora >= mCost && (G.bag.skill_scroll || 0) >= scNeed && lv < 10;
+        return `<div class="item-card" style="border-color:${eq ? '#ffe066' : p.color}">
+          <b style="color:${p.color}">✦ ${p.name} (C.${lv}/10)</b>
+          <div style="font-size:11px;color:#dce6f8">${p.desc(lv)}</div>
+          <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
+            <button class="btn-gold" style="padding:4px 9px;font-size:11px" data-togpas="${p.id}">${eq ? 'Tháo Nội Tại' : 'Gắn Nội Tại'}</button>
+            <button class="btn-gold" style="padding:4px 9px;font-size:11px;background:#8cf7e0;color:#05241c" data-upsk="${p.id}" ${canUp ? '' : 'disabled'}>${lv >= 10 ? 'MAX' : `Nâng (${mCost}M${scNeed ? '+1 Bí Kíp' : ''})`}</button>
+          </div>
+        </div>`;
+      }).join('') : '<div style="font-size:12px;color:#b8c8e8">Chưa có Kỹ Năng Nội Tại nào — hãy chế tạo trong <b>Lò Rèn [K]</b>!</div>';
+      body = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;flex-wrap:wrap;gap:8px">
+        <span style="font-size:12px;color:#ffe48c">Ô Chủ Động [V]: <b>${getSkillDef(G.skills?.active)?.name || 'Chưa gắn'}</b> · Nội Tại (${(G.skills?.passives || []).length}/2)</span>
+        <button class="btn-gold" id="btn-gocraft-sk" style="padding:5px 11px;font-size:11.5px">✨ Tới Lò Chế Kỹ Năng [K]</button>
+      </div>
+      <div style="font-size:12px;font-weight:700;color:#9cf7ff;margin-bottom:6px">KỸ NĂNG CHỦ ĐỘNG [V] ĐÃ SỞ HỮU</div>
+      <div class="item-grid" style="margin-bottom:12px">${actHtml}</div>
+      <div style="font-size:12px;font-weight:700;color:#ffd878;margin-bottom:6px">KỸ NĂNG NỘI TẠI ĐÃ SỞ HỮU (TỐI ĐA 2 Ô)</div>
+      <div class="item-grid">${pasHtml}</div>`;
     } else if (charTab === 'con') {
       body = `<div class="constel-list">${def.constels.map((c, idx) => `<div class="c-node ${h.constel >= idx + 1 ? 'on' : ''}"><b style="color:var(--gold2)">C${idx + 1} ${h.constel >= idx + 1 ? '✓' : '🔒'}</b><div>${c}</div></div>`).join('')}</div>`;
     } else if (charTab === 'wp') {
       const avail = G.weapons.filter((w) => w.type === def.wType);
       const list = avail.includes(h.weapon) ? avail : [h.weapon, ...avail].filter(Boolean);
-      body = `<div class="item-grid">${list.map((w, idx) => `<div class="item-card" style="border-color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#c48aff' : '#7a9ec8'}"><b style="color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#d4a0ff' : '#9cc8ff'}">${w.name} (${w.star}★)</b><div>+${w.atk} ATK · +${Math.round(w.crit * 100)}% Crit</div><div style="color:#bdc7dc;font-size:11px">${w.desc}</div><button class="btn-gold" data-wp="${idx}" ${h.weapon === w ? 'disabled' : ''}>${h.weapon === w ? 'Đang dùng' : 'Trang bị'}</button></div>`).join('')}</div>`;
-    } else {
-      body = `<div class="art-grid">${ARTIFACT_SLOTS.map((sl) => {
-        const a = h.arts[sl.id], rc = a ? (a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff') : '#5d667e';
-        return `<div class="art-box" style="--rc:${rc}">${ico(sl.icon, 'sm')}<b>${a ? a.name : sl.name + ' (Trống)'}</b>${a ? `${a.set} · ${a.star}★<br>+${a.val} ${sl.stat.toUpperCase()}` : 'Mở rương báu để nhặt Thánh Di Vật.'}</div>`;
+      const enhC = G.bag.enhance_crystal || 0, ores = G.bag.crystal_ore || 0;
+      body = `<div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Tinh Thạch Cường Hóa: <b>${enhC}</b> · Tinh Thể Quặng: <b>${ores}</b> · Cường hóa &amp; Tinh Luyện vũ khí để tăng mạnh Lực Chiến!</div>
+      <div class="item-grid">${list.map((w, idx) => {
+        const wLv = w.lvl || 1, wRef = w.refine || 1;
+        const eMora = 500 + wLv * 380, eMat = wLv >= 4 ? 2 : 1;
+        const canEnh = G.mora >= eMora && (enhC >= eMat || ores >= eMat) && wLv < 10;
+        const rMora = 1200 * wRef, rOre = 2 * wRef;
+        const canRef = G.mora >= rMora && ores >= rOre && wRef < 5;
+        return `<div class="item-card" style="border-color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#c48aff' : '#7a9ec8'}">
+          <b style="color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#d4a0ff' : '#9cc8ff'}">${w.name} (${w.star}★ · C.${wLv} · R${wRef})</b>
+          <div>+${weaponAtkVal(w)} ATK · +${Math.round(weaponCritVal(w) * 100)}% Crit</div>
+          <div style="color:#bdc7dc;font-size:11px">${w.desc}</div>
+          <div style="display:flex;gap:5px;flex-wrap:wrap;margin-top:4px">
+            <button class="btn-gold" style="padding:4px 9px;font-size:11px" data-wp="${idx}" ${h.weapon === w ? 'disabled' : ''}>${h.weapon === w ? 'Đang dùng' : 'Trang bị'}</button>
+            <button class="btn-gold" style="padding:4px 8px;font-size:10.5px;background:#8cf7e0;color:#05241c" data-wpenh="${idx}" ${canEnh ? '' : 'disabled'}>${wLv >= 10 ? 'C.MAX' : `Cường hóa (${eMora}M)`}</button>
+            <button class="btn-gold" style="padding:4px 8px;font-size:10.5px;background:#ffd878;color:#241804" data-wpref="${idx}" ${canRef ? '' : 'disabled'}>${wRef >= 5 ? 'R5 MAX' : `Tinh luyện R${wRef + 1}`}</button>
+          </div>
+        </div>`;
       }).join('')}</div>`;
+    } else {
+      const enhC = G.bag.enhance_crystal || 0;
+      const setLine = (h.activeSets || []).map((s) => `<span class="build-pill" style="border-color:${ART_SET_DEFS[s.name]?.color || '#ffe066'};color:${ART_SET_DEFS[s.name]?.color || '#ffe066'}">${s.name} (${s.count}/4): ${s.count >= 4 ? ART_SET_DEFS[s.name]?.p4 : ART_SET_DEFS[s.name]?.p2}</span>`).join(' ');
+      const bagArts = G.artBag || [];
+      const bagHtml = bagArts.length ? bagArts.slice(0, 24).map((a) => {
+        const rc = a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff';
+        const subStr = (a.subs || []).map((s) => `+${s.val} ${s.stat.toUpperCase()}`).join(' · ');
+        return `<div class="item-card" style="border-color:${rc}">
+          <b style="color:${rc}">${a.name} (${a.star}★ +${a.enh || 0})</b>
+          <div style="font-size:11px;color:#fff">Chính: +${artifactMainVal(a)} ${a.stat.toUpperCase()}</div>
+          <div style="font-size:10px;color:#b8d0f2">${subStr || 'Không dòng phụ'}</div>
+          <button class="btn-gold" style="padding:4px 9px;font-size:11px;margin-top:3px" data-eqart="${a.uid}">Trang bị cho ${def.name}</button>
+        </div>`;
+      }).join('') : '<div style="font-size:12px;color:#9eb0d0">Kho Thánh Di Vật trống — mở rương, đánh Sự Kiện [T] hoặc chế tạo trong Lò Rèn [K]!</div>';
+      body = `<div style="margin-bottom:8px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">
+        <span style="font-size:12px;color:#b8e6ff">Tinh Thạch Cường Hóa: <b>${enhC}</b></span>
+        ${setLine}
+      </div>
+      <div class="art-grid" style="grid-template-columns:repeat(auto-fit,minmax(160px,1fr))">${ARTIFACT_SLOTS.map((sl) => {
+        const a = h.arts[sl.id], rc = a ? (a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff') : '#5d667e';
+        const eMora = a ? 450 + (a.enh || 0) * 320 : 0;
+        const canEnh = a && (a.enh || 0) < 20 && G.mora >= eMora && enhC >= 1;
+        const subTxt = a?.subs?.length ? `<div style="font-size:10px;color:#bfd4f8;margin-top:2px">${a.subs.map((s) => `+${s.val} ${s.stat.toUpperCase()}`).join(', ')}</div>` : '';
+        return `<div class="art-box" style="--rc:${rc}">${ico(sl.icon, 'sm')}<b>${a ? `${a.name} (+${a.enh || 0})` : sl.name + ' (Trống)'}</b>${a ? `<div style="font-size:11px">${a.set} · ${a.star}★<br><b>+${artifactMainVal(a)} ${a.stat.toUpperCase()}</b></div>${subTxt}<button class="btn-gold" style="padding:3px 8px;font-size:10.5px;margin-top:5px" data-enhslot="${sl.id}" ${canEnh ? '' : 'disabled'}>${(a.enh || 0) >= 20 ? '+20 MAX' : `Cường hóa (${eMora}M+1 TT)`}</button>` : '<span style="font-size:11px;opacity:.75">Rèn tại [K] hoặc săn Sự Kiện [T]</span>'}</div>`;
+      }).join('')}</div>
+      <div style="font-size:12px;font-weight:700;color:var(--gold2);margin:12px 0 6px">🎒 KHO THÁNH DI VẬT (${bagArts.length} món)</div>
+      <div class="item-grid">${bagHtml}</div>`;
     }
-    $panel.innerHTML = `<div class="win">${head('hero', 'Nhân Vật, Thiên Phú & Cung Mệnh')}<div class="tabs">${tabs}</div>${subTabs}${body}</div>`;
+    $panel.innerHTML = `<div class="win">${head('hero', 'Nhân Vật, Lối Build, Nâng Kỹ Năng & Trang Bị')}<div class="tabs">${tabs}</div>${subTabs}${body}</div>`;
     $panel.querySelectorAll('[data-hc]').forEach((b) => (b.onclick = () => { curHeroId = b.dataset.hc; renderChar(); }));
     $panel.querySelectorAll('[data-ct]').forEach((b) => (b.onclick = () => { charTab = b.dataset.ct; renderChar(); }));
     const up = $('#btn-lvlup'); if (up) up.onclick = () => { levelUpHero(h.id); renderChar(); };
     const gp = $('#btn-goparty'); if (gp) gp.onclick = () => openPanel('party');
+    const gc = $('#btn-gocraft'); if (gc) gc.onclick = () => { craftTab = 'art'; openPanel('craft'); };
+    const gcs = $('#btn-gocraft-sk'); if (gcs) gcs.onclick = () => { craftTab = 'skill'; openPanel('craft'); };
     $panel.querySelectorAll('[data-tup]').forEach((b) => (b.onclick = () => { upgradeTalent(h.id, b.dataset.tup); renderChar(); }));
-    $panel.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => { const list = G.weapons.filter((w) => w.type === def.wType); equipWeapon(h.id, list[+b.dataset.wp]); renderChar(); }));
+    $panel.querySelectorAll('[data-applybuild]').forEach((b) => (b.onclick = () => { api.applyBuildPreset?.(h.id, b.dataset.applybuild); renderChar(); }));
+    $panel.querySelectorAll('[data-losave]').forEach((b) => (b.onclick = () => { api.saveBuildLoadout?.(h.id, +b.dataset.losave); renderChar(); }));
+    $panel.querySelectorAll('[data-loload]').forEach((b) => (b.onclick = () => { api.loadBuildLoadout?.(h.id, +b.dataset.loload); renderChar(); }));
+    $panel.querySelectorAll('[data-eqsk]').forEach((b) => (b.onclick = () => { api.equipCraftedSkill?.(b.dataset.eqsk); renderChar(); }));
+    $panel.querySelectorAll('[data-togpas]').forEach((b) => (b.onclick = () => { api.toggleCraftedPassive?.(b.dataset.togpas); renderChar(); }));
+    $panel.querySelectorAll('[data-upsk]').forEach((b) => (b.onclick = () => { api.upgradeCraftedSkill?.(b.dataset.upsk); renderChar(); }));
+    $panel.querySelectorAll('[data-wp]').forEach((b) => (b.onclick = () => {
+      const avail = G.weapons.filter((w) => w.type === def.wType);
+      const list = avail.includes(h.weapon) ? avail : [h.weapon, ...avail].filter(Boolean);
+      equipWeapon(h.id, list[+b.dataset.wp]); renderChar();
+    }));
+    $panel.querySelectorAll('[data-wpenh]').forEach((b) => (b.onclick = () => {
+      const avail = G.weapons.filter((w) => w.type === def.wType);
+      const list = avail.includes(h.weapon) ? avail : [h.weapon, ...avail].filter(Boolean);
+      api.enhanceWeapon?.(list[+b.dataset.wpenh]); renderChar();
+    }));
+    $panel.querySelectorAll('[data-wpref]').forEach((b) => (b.onclick = () => {
+      const avail = G.weapons.filter((w) => w.type === def.wType);
+      const list = avail.includes(h.weapon) ? avail : [h.weapon, ...avail].filter(Boolean);
+      api.refineWeapon?.(list[+b.dataset.wpref]); renderChar();
+    }));
+    $panel.querySelectorAll('[data-enhslot]').forEach((b) => (b.onclick = () => { api.enhanceEquippedArtifact?.(h.id, b.dataset.enhslot); renderChar(); }));
+    $panel.querySelectorAll('[data-eqart]').forEach((b) => (b.onclick = () => { api.equipArtifactFromBag?.(h.id, b.dataset.eqart); renderChar(); }));
+  }
+
+  /* ----- Lò Rèn, Craft Đồ, Chế Tạo Thánh Di Vật, Chế Tạo Kỹ Năng & Luyện Đan (Phím K) ----- */
+  function renderCraft() {
+    const matsLine = ['crystal_ore', 'astral_ore', 'abyss_shard', 'boss_core', 'enhance_crystal', 'skill_scroll', 'talent_book']
+      .map((k) => `<span style="color:${ITEMS[k].color}"><b>${ITEMS[k].name}:</b> ${G.bag[k] || 0}</span>`).join(' · ');
+    const tabs = `<div class="tabs">
+      <button data-kr="wp" class="${craftTab === 'wp' ? 'on' : ''}">⚒ Rèn Vũ Khí (3★–5★)</button>
+      <button data-kr="art" class="${craftTab === 'art' ? 'on' : ''}">💎 Chế Thánh Di Vật</button>
+      <button data-kr="skill" class="${craftTab === 'skill' ? 'on' : ''}">✨ Craft Kỹ Năng [V] &amp; Nội Tại</button>
+      <button data-kr="alch" class="${craftTab === 'alch' ? 'on' : ''}">🧪 Luyện Đan Chiến Đấu</button>
+    </div>`;
+    let body = '';
+    if (craftTab === 'wp') {
+      body = `<div class="item-grid">${WEAPON_RECIPES.map((r) => {
+        const w = WEAPON_POOL.find((x) => x.id === r.wpId); if (!w) return '';
+        const okMats = Object.entries(r.mats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const ok = okMats && G.mora >= r.mora;
+        const mStr = Object.entries(r.mats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
+        const col = w.star === 5 ? '#ffd45a' : w.star === 4 ? '#c48aff' : '#8ec6ff';
+        return `<div class="item-card" style="border-color:${col}">
+          <b style="color:${col}">${w.name} (${w.star}★ · ${w.type.toUpperCase()})</b>
+          <div style="font-size:11.5px;color:#fff">+${w.atk} ATK · +${Math.round(w.crit * 100)}% Crit</div>
+          <div style="font-size:10.5px;color:#cfd9f0">${w.desc}</div>
+          <div style="font-size:10.5px;color:${ok ? '#90f7ab' : '#ffa4a4'}">${r.mora} Mora · ${mStr}</div>
+          <button class="btn-gold" style="margin-top:4px" data-craftwp="${r.wpId}" ${ok ? '' : 'disabled'}>⚒ Rèn Vũ Khí</button>
+        </div>`;
+      }).join('')}</div>`;
+    } else if (craftTab === 'art') {
+      const setBtns = ART_SETS.map((s) => `<button class="wish-tab ${artCraftSet === s ? 'on' : ''}" style="border-color:${ART_SET_DEFS[s].color}" data-acset="${s}">${s}</button>`).join('');
+      const slotBtns = ARTIFACT_SLOTS.map((sl) => `<button class="wish-tab ${artCraftSlot === sl.id ? 'on' : ''}" data-acslot="${sl.id}">${sl.name}</button>`).join('');
+      const sd = ART_SET_DEFS[artCraftSet];
+      const ok4 = G.mora >= 1200 && (G.bag.crystal_ore || 0) >= 3 && (G.bag.astral_ore || 0) >= 1;
+      const ok5 = G.mora >= 3200 && (G.bag.abyss_shard || 0) >= 2 && (G.bag.astral_ore || 0) >= 3;
+      body = `<div class="char-card" style="margin-bottom:10px">
+        <div style="font-weight:700;color:var(--gold2);margin-bottom:6px">1. Chọn Bộ Thánh Di Vật (6 Lối Build):</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px">${setBtns}</div>
+        <div style="font-size:12px;color:${sd.color};padding:6px 10px;border-radius:9px;background:rgba(0,0,0,.32);margin-bottom:10px">
+          <b>${artCraftSet}</b> · 2 món: ${sd.p2} · 4 món: <b>${sd.p4}</b>
+        </div>
+        <div style="font-weight:700;color:var(--gold2);margin-bottom:6px">2. Chọn Ô Trang Bị:</div>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">${slotBtns}</div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn-gold" id="btn-craft-art4" ${ok4 ? '' : 'disabled'}>💎 Chế Thánh Di Vật 4★ (1200 Mora + 3 Quặng + 1 Quặng Tinh Tú)</button>
+          <button class="btn-gold" id="btn-craft-art5" style="background:linear-gradient(180deg,#ffe47a,#d48c20)" ${ok5 ? '' : 'disabled'}>🌟 Chế Thánh Di Vật 5★ (3200 Mora + 3 Quặng Tinh Tú + 2 Mảnh Vực Sâu)</button>
+        </div>
+      </div>`;
+    } else if (craftTab === 'skill') {
+      const owned = G.skills?.owned || [], lvs = G.skills?.levels || {};
+      const actCards = CRAFTED_ACTIVE_SKILLS.map((s) => {
+        const has = owned.includes(s.id), lv = lvs[s.id] || 1, eq = G.skills?.active === s.id;
+        const ok = !has && G.mora >= s.mora && Object.entries(s.craftMats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const mStr = Object.entries(s.craftMats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
+        const col = ELEMENTS[s.el].color;
+        return `<div class="item-card" style="border-color:${has ? '#ffe066' : col}">
+          <b style="color:${col}">${ico(s.el, 'sm')} ${s.name} (${s.star}★${has ? ` · C.${lv}` : ''})</b>
+          <div style="font-size:11px;color:#dce6f8">${s.desc}</div>
+          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? 'Đã học · có thể gắn phím [V] & nâng Cấp 10' : `${s.mora} Mora · ${mStr}`}</div>
+          <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
+            ${!has ? `<button class="btn-gold" data-crsk="${s.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Kỹ Năng</button>` : `<button class="btn-gold" data-eqsk2="${s.id}" ${eq ? 'disabled' : ''}>${eq ? 'Đang dùng [V]' : 'Gắn phím [V]'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${s.id}" ${lv >= 10 ? 'disabled' : ''}>Nâng C.${lv + 1}</button>`}
+          </div>
+        </div>`;
+      }).join('');
+      const pasCards = CRAFTED_PASSIVE_SKILLS.map((p) => {
+        const has = owned.includes(p.id), lv = lvs[p.id] || 1, eq = (G.skills?.passives || []).includes(p.id);
+        const ok = !has && G.mora >= p.mora && Object.entries(p.craftMats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const mStr = Object.entries(p.craftMats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
+        return `<div class="item-card" style="border-color:${has ? '#ffe066' : p.color}">
+          <b style="color:${p.color}">✦ ${p.name} (${p.star}★${has ? ` · C.${lv}` : ''})</b>
+          <div style="font-size:11px;color:#dce6f8">${p.desc(lv)}</div>
+          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? 'Đã học · tối đa gắn 2 Nội Tại cùng lúc' : `${p.mora} Mora · ${mStr}`}</div>
+          <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
+            ${!has ? `<button class="btn-gold" data-crsk="${p.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Nội Tại</button>` : `<button class="btn-gold" data-togpas2="${p.id}">${eq ? 'Tháo' : 'Gắn Nội Tại'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${p.id}" ${lv >= 10 ? 'disabled' : ''}>Nâng C.${lv + 1}</button>`}
+          </div>
+        </div>`;
+      }).join('');
+      body = `<div style="font-size:12px;font-weight:700;color:#9cf7ff;margin-bottom:6px">⚡ 8 KỸ NĂNG CHỦ ĐỘNG CHẾ TẠO (PHÍM V)</div>
+        <div class="item-grid" style="margin-bottom:12px">${actCards}</div>
+        <div style="font-size:12px;font-weight:700;color:#ffd878;margin-bottom:6px">🛡 6 KỸ NĂNG NỘI TẠI CHẾ TẠO (TRANG BỊ 2 Ô)</div>
+        <div class="item-grid">${pasCards}</div>`;
+    } else {
+      body = `<div class="item-grid">${ALCHEMY_RECIPES.map((r) => {
+        const it = ITEMS[r.id];
+        const ok = G.mora >= r.mora && Object.entries(r.mats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const mStr = Object.entries(r.mats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
+        return `<div class="item-card" style="border-color:${it.color}">
+          <b style="color:${it.color}">🧪 ${it.name} (Đang có: ${G.bag[r.id] || 0})</b>
+          <div style="font-size:11.5px;color:#dce6f8">${it.desc}</div>
+          <div style="font-size:10.5px;color:${ok ? '#90f7ab' : '#ffa4a4'}">${r.mora} Mora · ${mStr}</div>
+          <button class="btn-gold" style="margin-top:4px" data-alch="${r.id}" ${ok ? '' : 'disabled'}>🧪 Luyện Ngay</button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    $panel.innerHTML = `<div class="win">${head('forge', 'Lò Rèn, Chế Tạo Đồ & Chế Tạo Kỹ Năng (K)')}
+      <div class="wish-cur" style="font-size:11.5px;margin-bottom:10px">${matsLine} · <b style="color:#ffe082">Mora: ${G.mora}</b></div>
+      ${tabs}${body}</div>`;
+    $panel.querySelectorAll('[data-kr]').forEach((b) => (b.onclick = () => { craftTab = b.dataset.kr; renderCraft(); }));
+    $panel.querySelectorAll('[data-craftwp]').forEach((b) => (b.onclick = () => { api.craftWeapon?.(b.dataset.craftwp); renderCraft(); }));
+    $panel.querySelectorAll('[data-acset]').forEach((b) => (b.onclick = () => { artCraftSet = b.dataset.acset; renderCraft(); }));
+    $panel.querySelectorAll('[data-acslot]').forEach((b) => (b.onclick = () => { artCraftSlot = b.dataset.acslot; renderCraft(); }));
+    const a4 = $('#btn-craft-art4'); if (a4) a4.onclick = () => { api.craftArtifact?.(artCraftSet, artCraftSlot, 4); renderCraft(); };
+    const a5 = $('#btn-craft-art5'); if (a5) a5.onclick = () => { api.craftArtifact?.(artCraftSet, artCraftSlot, 5); renderCraft(); };
+    $panel.querySelectorAll('[data-crsk]').forEach((b) => (b.onclick = () => { api.craftSkill?.(b.dataset.crsk); renderCraft(); }));
+    $panel.querySelectorAll('[data-eqsk2]').forEach((b) => (b.onclick = () => { api.equipCraftedSkill?.(b.dataset.eqsk2); renderCraft(); }));
+    $panel.querySelectorAll('[data-togpas2]').forEach((b) => (b.onclick = () => { api.toggleCraftedPassive?.(b.dataset.togpas2); renderCraft(); }));
+    $panel.querySelectorAll('[data-upsk2]').forEach((b) => (b.onclick = () => { api.upgradeCraftedSkill?.(b.dataset.upsk2); renderCraft(); }));
+    $panel.querySelectorAll('[data-alch]').forEach((b) => (b.onclick = () => { api.craftAlchemy?.(b.dataset.alch); renderCraft(); }));
+  }
+
+  /* ----- Sự Kiện Thế Giới 3D Kiếm Đồ, Mốc Thưởng & Cửa Hàng Xu Sự Kiện (Phím T) ----- */
+  function renderEvents() {
+    const tokens = G.bag.event_token || 0, doneCnt = G.events?.completed || 0;
+    const liveEv = api.getLiveEvent?.();
+    const tabs = `<div class="tabs">
+      <button data-et="live" class="${evTab === 'live' ? 'on' : ''}">⚔ Sự Kiện Thế Giới 3D (4)</button>
+      <button data-et="mile" class="${evTab === 'mile' ? 'on' : ''}">🏆 Mốc Thưởng (${doneCnt})</button>
+      <button data-et="shop" class="${evTab === 'shop' ? 'on' : ''}">🛒 Cửa Hàng Sự Kiện (${tokens} Xu)</button>
+    </div>`;
+    let body = '';
+    if (evTab === 'live') {
+      body = `<div class="item-grid">${WORLD_EVENTS.map((ev) => `<div class="ev-card" style="--ec:${ev.color}">
+        <span class="ev-badge">${ev.badge}</span>
+        <b style="color:#fff;font-size:15px">${ev.name}</b>
+        <div style="font-size:11.5px;color:#dce6f8;line-height:1.5">${ev.desc}</div>
+        <div style="font-size:11px;color:#ffe48c">🎁 ${ev.rewardsTxt}</div>
+        <button class="btn-gold" style="margin-top:4px" data-startev="${ev.id}" ${liveEv ? 'disabled' : ''}>${liveEv ? (liveEv.id === ev.id ? 'Đang diễn ra ngoài map!' : 'Đang có sự kiện khác') : '🚀 Khởi Động Sự Kiện Ngay'}</button>
+      </div>`).join('')}</div>`;
+    } else if (evTab === 'mile') {
+      body = EVENT_MILESTONES.map((m) => {
+        const claimed = !!G.events?.claimedMilestones?.[m.id];
+        const ready = doneCnt >= m.need && !claimed;
+        const rw = [`${m.rewards.primo}★`, `${m.rewards.mora} Mora`];
+        if (m.rewards.artStar) rw.push(`TDV ${m.rewards.artStar}★`);
+        Object.entries(m.rewards.items || {}).forEach(([k, n]) => rw.push(`${ITEMS[k]?.name || k} ×${n}`));
+        return `<div class="talent-row"><div><b style="color:var(--gold2)">${m.name}</b><div style="font-size:11px;color:#9cf7ff">Tiến độ: ${Math.min(doneCnt, m.need)}/${m.need} · Thưởng: ${rw.join(' · ')}</div></div><button class="btn-gold" data-claimm="${m.id}" ${ready ? '' : 'disabled'}>${claimed ? 'Đã nhận ✓' : ready ? 'Nhận Thưởng!' : 'Chưa đủ'}</button></div>`;
+      }).join('');
+    } else {
+      body = `<div class="item-grid">${EVENT_SHOP.map((it) => `<div class="item-card" style="border-color:#ff9c54">
+        <b style="color:#ffe082">${it.name}</b>
+        <div style="font-size:11px;color:#dce6f8">${it.desc}</div>
+        <button class="btn-gold" style="margin-top:4px" data-evbuy="${it.id}" ${tokens < it.cost ? 'disabled' : ''}>Đổi (${it.cost} Xu Sự Kiện)</button>
+      </div>`).join('')}</div>`;
+    }
+    $panel.innerHTML = `<div class="win">${head('event', 'Sự Kiện Thế Giới Kiếm Đồ & Cửa Hàng Sự Kiện (T)')}
+      <div class="wish-cur" style="margin-bottom:10px">
+        <span><b style="color:#ff9c54">🎟 Xu Sự Kiện:</b> ${tokens}</span>
+        <span><b style="color:#7ef7cc">🏆 Sự Kiện đã hoàn thành:</b> ${doneCnt}</span>
+        <span><b style="color:#ffe47a">⚔ Scale Quái:</b> WL ${G.power?.wl || 0} (${G.power?.cp || 480} CP)</span>
+      </div>${tabs}${body}</div>`;
+    $panel.querySelectorAll('[data-et]').forEach((b) => (b.onclick = () => { evTab = b.dataset.et; renderEvents(); }));
+    $panel.querySelectorAll('[data-startev]').forEach((b) => (b.onclick = () => { closePanel(); api.startWorldEvent?.(b.dataset.startev); }));
+    $panel.querySelectorAll('[data-claimm]').forEach((b) => (b.onclick = () => { api.claimEventMilestone?.(b.dataset.claimm); renderEvents(); }));
+    $panel.querySelectorAll('[data-evbuy]').forEach((b) => (b.onclick = () => { api.buyEventShopItem?.(b.dataset.evbuy); renderEvents(); }));
   }
 
   /* ----- Hệ Thống Cầu Nguyện Chuẩn Genshin Impact (F3) ----- */
@@ -442,33 +768,46 @@ export function createUI(api) {
   function renderQuest() {
     const curAct = G.story?.act || 1;
     const titleStr = G.story?.title || 'Kẻ Ngoại Lai';
-    const storyHtml = STORY_ACTS.map((a) => {
-      const done = curAct > a.act;
-      const active = curAct === a.act;
-      const locked = curAct < a.act;
-      const stLbl = done ? '✓ Hoàn thành' : active ? '★ Đang diễn ra' : '🔒 Chưa mở';
-      const rw = [];
-      if (a.rewards.primo) rw.push(`${a.rewards.primo}★`);
-      if (a.rewards.mora) rw.push(`${a.rewards.mora} Mora`);
-      if (a.rewards.recruitHero) rw.push(`Chiêu mộ ${getHeroDef(a.rewards.recruitHero).name}`);
-      return `<div class="q-card main ${done ? 'done' : ''}" style="${locked ? 'opacity:.42' : ''}">
-        <h4><span>${a.chapter}: ${a.title}</span><span style="font-size:13px">${stLbl}</span></h4>
-        <div style="font-size:12.5px;color:#dce4f5">${locked ? 'Hoàn thành chương trước để mở khóa.' : a.objective}</div>
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
-          <span style="font-size:11px;color:var(--gold2)">Thưởng: ${rw.join(' · ')}</span>
-          ${!locked ? `<button class="btn-gold" style="padding:4px 10px;font-size:11px" data-replay="${a.act}">${done ? 'Xem lại cắt cảnh' : 'Xem lại hội thoại'}</button>` : ''}
-        </div>
-      </div>`;
+    const alignStr = getStoryAlignmentLabel(G.story);
+    const doneActs = Math.min(STORY_ACTS.length, curAct - 1);
+    const storyHtml = STORY_SAGAS.map((sg) => {
+      const actsHtml = STORY_ACTS.filter((a) => a.saga === sg.id).map((a) => {
+        const done = curAct > a.act;
+        const active = curAct === a.act;
+        const locked = curAct < a.act;
+        const stLbl = done ? '✓ Hoàn thành' : active ? '★ Đang diễn ra' : '🔒 Chưa mở';
+        const rw = [];
+        if (a.rewards.primo) rw.push(`${a.rewards.primo}★`);
+        if (a.rewards.mora) rw.push(`${a.rewards.mora} Mora`);
+        if (a.rewards.recruitHero) rw.push(`Chiêu mộ ${getHeroDef(a.rewards.recruitHero).name}`);
+        if (a.rewards.artReward) rw.push(`TDV ${a.rewards.artReward.star}★`);
+        const progStr = active && a.progressText ? `<div style="font-size:11.5px;color:#8cf7e0;margin-top:3px">✦ Tiến độ: ${a.progressText(G, getWorld())}</div>` : '';
+        return `<div class="q-card main ${done ? 'done' : ''}" style="${locked ? 'opacity:.42' : ''}">
+          <h4><span>${a.chapter}: ${a.title}</span><span style="font-size:12.5px">${stLbl}</span></h4>
+          <div style="font-size:12.5px;color:#dce4f5">${locked ? 'Hoàn thành chương trước để mở khóa.' : a.objective}</div>
+          ${progStr}
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+            <span style="font-size:11px;color:var(--gold2)">Thưởng: ${rw.join(' · ')}</span>
+            ${!locked ? `<button class="btn-gold" style="padding:4px 10px;font-size:11px" data-replay="${a.act}">${done ? 'Xem lại cắt cảnh' : 'Xem lại hội thoại'}</button>` : ''}
+          </div>
+        </div>`;
+      }).join('');
+      return `<div class="saga-head" style="--sc:${sg.color};color:${sg.color}">${sg.name}</div>${actsHtml}`;
     }).join('');
     const sideHtml = SIDE_STORIES.map((s) => {
       const done = !!G.story?.sideDone?.[s.id];
-      return `<div class="q-card ${done ? 'done' : ''}"><h4><span>📜 ${s.name}</span><span>${done ? '✓ Hoàn thành' : 'Đang mở'}</span></h4><div style="font-size:12px;color:#dce4f5">${s.desc}</div><div style="font-size:11px;color:#9cf7ab;margin-top:3px">Thưởng: ${s.rewards.primo}★ · ${s.rewards.mora} Mora</div></div>`;
+      const prg = s.prog ? s.prog(G, getWorld()) : '';
+      return `<div class="q-card ${done ? 'done' : ''}"><h4><span>📜 ${s.name}</span><span>${done ? '✓ Hoàn thành' : prg}</span></h4><div style="font-size:12px;color:#dce4f5">${s.desc}</div><div style="font-size:11px;color:#9cf7ab;margin-top:3px">Thưởng: ${s.rewards.primo}★ · ${s.rewards.mora} Mora</div></div>`;
     }).join('');
     const extraHtml = QUESTS.map((q) => { const done = !!G.qDone[q.id]; return `<div class="q-card ${done ? 'done' : ''}"><h4><span>${q.name}</span><span>${done ? '✓ Hoàn thành' : `${questProg(q.id)}/${q.goal}`}</span></h4><div style="font-size:12px;color:#dce4f5">${q.desc}</div><div style="font-size:11px;color:var(--gold2);margin-top:3px">Thưởng: ${q.primo}★ · ${q.mora} Mora · ${q.ar} AR EXP</div></div>`; }).join('');
-    $panel.innerHTML = `<div class="win">${head('quest', `Biên Niên Sử Cốt Truyện · Danh hiệu: ${titleStr}`)}
-      <div style="font-size:12.5px;color:var(--gold2);font-weight:700;margin-bottom:8px">📖 CỐT TRUYỆN CHÍNH (6 CHƯƠNG KỊCH TÍNH)</div>
+    $panel.innerHTML = `<div class="win">${head('quest', `Sử Thi Aetheria (${doneActs}/18 Chương) · ${titleStr}`)}
+      <div class="wish-cur" style="margin-bottom:10px">
+        <span><b style="color:#ffe48c">📖 Tiến độ Chính Tuyến:</b> ${doneActs} / 18 Chương (6 Đại Hồi)</span>
+        <span><b style="color:#8cf7e0">⚖ Đạo Lộ:</b> ${alignStr}</span>
+        <span><b style="color:#9cf7ab">📜 Truyền Thuyết Phụ:</b> ${Object.keys(G.story?.sideDone || {}).length} / ${SIDE_STORIES.length}</span>
+      </div>
       ${storyHtml}
-      <div style="font-size:12.5px;color:#9cf7ab;font-weight:700;margin:14px 0 8px">🌿 TRUYỀN THUYẾT PHỤ</div>
+      <div style="font-size:12.5px;color:#9cf7ab;font-weight:700;margin:14px 0 8px">🌿 8 TRUYỀN THUYẾT PHỤ DÀI HƠI</div>
       ${sideHtml}
       <div style="font-size:12.5px;color:#98e8ff;font-weight:700;margin:14px 0 8px">🧭 NHIỆM VỤ KHÁM PHÁ THẾ GIỚI</div>
       ${extraHtml}</div>`;
@@ -658,7 +997,7 @@ export function createUI(api) {
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) sẽ <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>Shift</kbd> lướt / <b>Né Hoàn Hảo</b> · <kbd>Space×2</kbd> bung <b>Cánh Gió</b> · Đòn nặng (N4, Trọng kích, Đáp đất, E giữ, Q) gây <b>CHOÁNG</b>!<br><kbd>1</kbd>–<kbd>4</kbd> đổi tướng · <kbd>F2</kbd> <b>Thế Giới Riêng, Co-Op &amp; Đấu Trường PvP</b> · <kbd>J</kbd> Cốt Truyện · <kbd>F3</kbd> Cầu Nguyện`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>E</kbd>/<kbd>Q</kbd> Kỹ năng tướng · <kbd>V</kbd> <b>Kỹ Năng Chế Tạo</b> · <kbd>K</kbd> <b>Lò Rèn, Craft Đồ &amp; Craft Kỹ Năng</b> · <kbd>T</kbd> <b>Sự Kiện Thế Giới kiếm đồ</b><br><kbd>C</kbd> <b>Lối Build, Cường hóa, Thiên phú 1–15</b> · <kbd>J</kbd> <b>18 Chương Sử Thi</b> · <kbd>F2</kbd> Co-Op &amp; PvP · <kbd>F3</kbd> Cầu Nguyện`;
 
   /* ----- Sân Khấu Cắt Cảnh Cốt Truyện Có Lựa Chọn Phân Nhánh ----- */
   function playStoryScene(chapterLabel, lines, onComplete, onChoice) {

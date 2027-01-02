@@ -128,6 +128,16 @@ export const WEAPON_POOL = [
   { id: 'w_geo_clay', name: 'Nham Bích Trọng Kiếm', type: 'claymore', star: 5, atk: 94, crit: 0.2, desc: 'Tăng thêm sức mạnh khi có Khiên.' },
   { id: 'w_amos_bow', name: 'Cung Tinh Hà', type: 'bow', star: 5, atk: 86, crit: 0.2, desc: 'Ánh sao dẫn lối mọi mũi tên.' },
   { id: 'w_atlas_orb', name: 'Thiên Lôi Điển Tịch', type: 'catalyst', star: 5, atk: 90, crit: 0.19, desc: 'Khuếch đại sát thương phản ứng nguyên tố.' },
+  // 5★ Rèn Thần Binh (Lò Rèn [K])
+  { id: 'w_forge_astral_sword', name: 'Tinh Hà Phá Không Kiếm', type: 'sword', star: 5, atk: 96, crit: 0.22, critDmg: 0.32, desc: 'Thần binh 5★ rèn từ Quặng Tinh Tú & Lõi Cổ Long.' },
+  { id: 'w_forge_dragon_clay', name: 'Long Hồn Trấn Thiên Kiếm', type: 'claymore', star: 5, atk: 106, crit: 0.18, lifesteal: 0.04, desc: 'Trọng kiếm rèn từ Lõi Cổ Long, chém nặng hút sinh lực.' },
+  { id: 'w_forge_star_bow', name: 'Thiên Cung Diệt Nhật', type: 'bow', star: 5, atk: 94, crit: 0.24, critDmg: 0.28, desc: 'Cung 5★ rèn từ Mảnh Vực Sâu, xuyên thủng mọi giáp.' },
+  { id: 'w_forge_abyss_orb', name: 'Hư Không Vĩnh Hằng Điển', type: 'catalyst', star: 5, atk: 95, crit: 0.20, em: 140, desc: 'Pháp khí 5★ khuếch đại cực mạnh phản ứng nguyên tố.' },
+  // 4★ Rèn Lò Rèn
+  { id: 'w_forge_wind', name: 'Phong Bạo Chiến Kiếm', type: 'sword', star: 4, atk: 54, crit: 0.12, er: 0.22, desc: 'Kiếm rèn 4★ tăng Hiệu Quả Nạp & tốc đánh.' },
+  { id: 'w_forge_magma', name: 'Dung Nham Trọng Kiếm', type: 'claymore', star: 4, atk: 60, crit: 0.10, critDmg: 0.20, desc: 'Trọng kiếm rèn 4★ tăng mạnh Sát Thương Bạo.' },
+  { id: 'w_forge_frost', name: 'Hàn Tinh Liệp Cung', type: 'bow', star: 4, atk: 55, crit: 0.14, desc: 'Cung rèn 4★ sắc lạnh chuyên bắn bạo kích.' },
+  { id: 'w_forge_void', name: 'Tinh Lôi Ma Điển', type: 'catalyst', star: 4, atk: 56, crit: 0.11, em: 95, desc: 'Pháp khí rèn 4★ tăng mạnh Tinh Thông Nguyên Tố.' },
   // 4★
   { id: 'w_wind_blade', name: 'Phong Ngâm Kiếm', type: 'sword', star: 4, atk: 46, crit: 0.09, desc: 'Tăng sát thương Gió & đánh thường.' },
   { id: 'w_flame_clay', name: 'Đại Kiếm Xích Hỏa', type: 'claymore', star: 4, atk: 52, crit: 0.07, desc: 'Nung trong lò đá Hoàng Kim.' },
@@ -162,21 +172,41 @@ export const SHOP_ITEMS = [
 export const ARTIFACT_SLOTS = [
   { id: 'flower', name: 'Hoa Sinh Mệnh', icon: 'flower', stat: 'hp' },
   { id: 'plume', name: 'Lông Vũ', icon: 'feather', stat: 'atk' },
+  { id: 'sands', name: 'Đồng Hồ Cát', icon: 'clock', stat: 'er' },
   { id: 'goblet', name: 'Ly Nguyên Tố', icon: 'goblet', stat: 'em' },
   { id: 'crown', name: 'Nón Lý Trí', icon: 'crown', stat: 'crit' },
 ];
-export const ART_SETS = ['Gió Tự Do', 'Lửa Rực Cháy', 'Băng Vĩnh Cửu', 'Lôi Cổ Đại', 'Nham Hoàng Kim', 'Thảo Cổ Thụ'];
+export const ART_SET_DEFS = {
+  'Hồi Ức Bạo Kích':   { id: 'crit_memory',  color: '#ff8a65', p2: '+12% Tỷ Lệ Bạo Kích', p4: '+40% Sát Thương Bạo Kích & đòn kết N4 tăng 18% ST' },
+  'Huyết Hỏa Hấp Huyết': { id: 'blood_pyro', color: '#ff5268', p2: '+22% Tấn Công (ATK)', p4: 'Hút 6% HP theo sát thương gây ra & đòn nặng thiêu đốt' },
+  'Lôi Đình Tinh Thông': { id: 'thunder_em', color: '#c48aff', p2: '+120 Tinh Thông Nguyên Tố (EM)', p4: '+45% ST Phản Ứng Nguyên Tố & giảm 20% hồi chiêu E' },
+  'Thiên Nham Thiết Vệ': { id: 'geo_aegis',  color: '#f5c452', p2: '+28% HP & +25% DEF', p4: 'Đỡ Đòn giảm 90% ST & Parry nổ sóng xung kích Nham AoE' },
+  'Bóng Hình Phong Thần': { id: 'wind_burst', color: '#54e0b8', p2: '+35% Hiệu Quả Nạp (ER)', p4: '+35% ST Kỹ Năng Nộ Q & dùng Q hoàn lại 25% năng lượng' },
+  'Truy Hồn Tốc Chiến': { id: 'phantom_rush', color: '#6ee8ff', p2: '+16% Tốc Chạy & -25% tốn Thể Lực', p4: 'Sau Né Hoàn Hảo hoặc Parry tăng +65% ST trong 5 giây' },
+};
+export const ART_SETS = Object.keys(ART_SET_DEFS);
 
 export const ITEMS = {
   sweet_flower: { name: 'Hoa Ngọt', color: '#ffd966', desc: 'Dùng để nấu gà nướng & hồi máu.' },
   mint: { name: 'Bạc Hà', color: '#70f2cb', desc: 'Thảo dược thơm mát mọc khắp thảo nguyên.' },
   sunset_fruit: { name: 'Quả Hoàng Hôn', color: '#ff965a', desc: 'Trái ngọt hồi nhẹ sinh lực.' },
-  crystal_ore: { name: 'Tinh Thể Quặng', color: '#7cd4ff', desc: 'Nguyên liệu cường hóa vũ khí.' },
+  crystal_ore: { name: 'Tinh Thể Quặng', color: '#7cd4ff', desc: 'Nguyên liệu rèn vũ khí & cường hóa.' },
+  astral_ore: { name: 'Quặng Tinh Tú', color: '#ffe078', desc: 'Quặng hiếm rơi từ Tinh Anh, Hoa Địa Mạch & Sự Kiện Sao Băng.' },
+  abyss_shard: { name: 'Mảnh Vực Sâu', color: '#c48aff', desc: 'Tinh thể năng lượng Hư Không dùng rèn vũ khí 5★ & Thánh Di Vật.' },
+  boss_core: { name: 'Lõi Cổ Long', color: '#ff7098', desc: 'Trái tim năng lượng từ Boss Dvalos & Boss Sự Kiện (rèn Thần Binh & Kỹ Năng 5★).' },
+  enhance_crystal: { name: 'Tinh Thạch Cường Hóa', color: '#6ee8ff', desc: 'Dùng cường hóa Vũ Khí & Thánh Di Vật (+0 → +20).' },
+  talent_book: { name: 'Sách Thiên Phú', color: '#9cf7a4', desc: 'Sách cổ dùng nâng cấp Kỹ Năng NA / E / Q lên Cấp 15.' },
+  skill_scroll: { name: 'Bí Kíp Nguyên Tố', color: '#ffd25a', desc: 'Cuộn bí kíp cổ đại dùng Chế Tạo & Nâng Cấp Kỹ Năng Mới [V] và Nội Tại.' },
+  event_token: { name: 'Xu Sự Kiện', color: '#ff9c54', desc: 'Tiền thưởng từ Sự Kiện Thế Giới — đổi đồ 5★ tại Cửa Hàng Sự Kiện [T].' },
   mask: { name: 'Mặt Nạ Vỡ', color: '#e6d8bd', desc: 'Chiến lợi phẩm từ Bộ Tộc Mặt Nạ.' },
-  slime_cond: { name: 'Tinh Chất Slime', color: '#6ee8b8', desc: 'Dùng nâng cấp nhân vật.' },
-  roast_fowl: { name: 'Gà Nướng Hoa Ngọt', color: '#ffbc6b', food: true, heal: 0.45, desc: 'Hồi 45% máu cho cả đội.' },
+  slime_cond: { name: 'Tinh Chất Slime', color: '#6ee8b8', desc: 'Dùng nâng cấp nhân vật & luyện đan.' },
+  roast_fowl: { name: 'Gà Nướng Hoa Ngọt', color: '#ffbc6b', food: true, heal: 0.45, desc: 'Hồi 45% máu cho nhân vật đang ra sân.' },
   mint_jelly: { name: 'Thạch Bạc Hà Gió', color: '#7cf7d0', food: true, stam: 80, heal: 0.25, desc: 'Hồi 25% máu & 80 thể lực.' },
   sun_juice: { name: 'Trà Hoàng Hôn', color: '#ff8a5e', food: true, atkBuff: 0.28, desc: '+28% Tấn công trong 30 giây.' },
+  elixir_crit: { name: 'Đan Bạo Kích Tinh Tú', color: '#ff7092', food: true, critBuff: 60, desc: '+22% Tỷ Lệ Bạo & +35% ST Bạo trong 60 giây!' },
+  oil_elem: { name: 'Dầu Nguyên Tố Thuần Khiết', color: '#b488ff', food: true, emBuff: 60, desc: '+35% ST Phản Ứng & +120 Tinh Thông trong 60 giây!' },
+  tonic_aegis: { name: 'Đan Dược Kim Cương', color: '#ffd866', food: true, heal: 0.5, shieldPct: 0.42, desc: 'Hồi 50% HP & bọc ngay Khiên 42% HP tối đa!' },
+  draught_energy: { name: 'Linh Dịch Nạp Nộ', color: '#72f7ff', food: true, fullEnergy: true, desc: 'Nạp đầy 100% Năng Lượng Nộ Q cho toàn đội ngay lập tức!' },
 };
 
 export const COOK_RECIPES = [
@@ -193,10 +223,12 @@ export const ENEMY_DEFS = {
   slime_hydro: { name: 'Slime Thủy', lvl: 6, hp: 560, atk: 76, el: 'hydro', r: 0.82, ar: 32, mora: 180, drops: ['slime_cond'] },
   hilichurl: { name: 'Chiến Binh Mặt Nạ', lvl: 5, hp: 640, atk: 88, el: null, r: 0.82, ar: 40, mora: 220, drops: ['mask'] },
   hili_archer: { name: 'Cung Thủ Mặt Nạ', lvl: 6, hp: 500, atk: 82, el: 'pyro', r: 0.75, ar: 42, mora: 220, drops: ['mask'], ranged: true },
-  mitachurl: { name: 'Đao Phủ Mặt Nạ', lvl: 11, hp: 1480, atk: 148, el: null, r: 1.25, ar: 75, mora: 480, drops: ['mask', 'crystal_ore'], elite: true },
-  abyss_mage: { name: 'Pháp Sư Vực Sâu', lvl: 14, hp: 1320, atk: 160, el: 'cryo', r: 0.95, ar: 90, mora: 620, drops: ['crystal_ore'], ranged: true, shield: 480, shieldEl: 'cryo', elite: true },
-  ruin_guard: { name: 'Vệ Binh Di Tích', lvl: 15, hp: 2200, atk: 185, el: null, r: 1.65, ar: 120, mora: 850, drops: ['crystal_ore'], elite: true },
-  boss: { name: 'Cổ Long Hư Không · Dvalos', lvl: 20, hp: 8800, atk: 240, el: 'electro', r: 3.1, ar: 500, mora: 3500, drops: ['crystal_ore'], boss: true },
+  mitachurl: { name: 'Đao Phủ Mặt Nạ', lvl: 11, hp: 1480, atk: 148, el: null, r: 1.25, ar: 75, mora: 480, drops: ['mask', 'crystal_ore', 'enhance_crystal'], elite: true },
+  abyss_mage: { name: 'Pháp Sư Vực Sâu', lvl: 14, hp: 1320, atk: 160, el: 'cryo', r: 0.95, ar: 90, mora: 620, drops: ['crystal_ore', 'abyss_shard', 'talent_book'], ranged: true, shield: 480, shieldEl: 'cryo', elite: true },
+  ruin_guard: { name: 'Vệ Binh Di Tích', lvl: 15, hp: 2200, atk: 185, el: null, r: 1.65, ar: 120, mora: 850, drops: ['crystal_ore', 'astral_ore', 'enhance_crystal'], elite: true },
+  void_knight: { name: 'Kỵ Sĩ Hư Không', lvl: 18, hp: 2650, atk: 205, el: 'electro', r: 1.35, ar: 145, mora: 1050, drops: ['abyss_shard', 'astral_ore', 'skill_scroll'], elite: true },
+  boss: { name: 'Cổ Long Hư Không · Dvalos', lvl: 20, hp: 8800, atk: 240, el: 'electro', r: 3.1, ar: 500, mora: 3500, drops: ['crystal_ore', 'boss_core', 'abyss_shard', 'talent_book'], boss: true },
+  event_overlord: { name: 'Chúa Tể Hư Không Đột Biến', lvl: 22, hp: 9600, atk: 255, el: 'pyro', r: 2.8, ar: 560, mora: 4200, drops: ['boss_core', 'abyss_shard', 'astral_ore', 'skill_scroll'], boss: true },
 };
 
 export const QUESTS = [
