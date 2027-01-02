@@ -25,26 +25,91 @@ export function addContactShadow(parent, radius = 0.72) {
 }
 
 export function makeHeroWeapon(def, elHex) {
-  const goldM = makeAnimeCharMat(0xf4c85b, { r: 0.24, m: 0.9, env: 0.95, rim: 0xffffff, rimStr: 0.25 });
-  const bootM = makeAnimeCharMat(0x2c2838, { r: 0.52, m: 0.12, env: 0.18 });
+  const goldM = makeAnimeCharMat(0xf5cc62, { r: 0.20, m: 0.92, env: 1.15, rim: 0xfff8d8, rimStr: 0.32 });
+  const darkMetal = makeAnimeCharMat(0x28263a, { r: 0.34, m: 0.72, env: 0.65, rim: elHex, rimStr: 0.22 });
+  const gemM = new THREE.MeshBasicMaterial({ color: elHex });
   if (def.wType === 'sword' || def.wType === 'claymore') {
     const big = def.wType === 'claymore';
     const w = new THREE.Group();
-    const bladeM = new THREE.MeshStandardMaterial({ color: big ? 0xffd088 : 0xeef6ff, metalness: 0.92, roughness: 0.14, envMapIntensity: 1.2, emissive: elHex, emissiveIntensity: 0.16 });
-    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, big ? 0.56 : 0.34, 8), bootM); hilt.position.y = -0.08; w.add(hilt);
-    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), goldM); pommel.position.y = big ? -0.36 : -0.25; w.add(pommel);
-    const guard = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.56 : 0.34, 0.055, 0.075), goldM); guard.position.y = 0.10; w.add(guard);
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.23 : 0.12, big ? 1.75 : 1.22, 0.052), bladeM); blade.position.y = big ? 0.98 : 0.72; blade.castShadow = true; w.add(blade);
-    const fuller = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.06 : 0.032, big ? 1.48 : 0.98, 0.06), new THREE.MeshBasicMaterial({ color: elHex })); fuller.position.y = big ? 0.98 : 0.72; w.add(fuller);
-    const bladeAura = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.34 : 0.20, big ? 1.92 : 1.38, 0.11), new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false })); bladeAura.position.y = big ? 1.05 : 0.78; w.add(bladeAura);
+    const s = big ? 1.32 : 1.0;
+    const bladeM = new THREE.MeshStandardMaterial({
+      color: big ? 0xffe4b8 : 0xf2f8ff, metalness: 0.92, roughness: 0.14,
+      envMapIntensity: 1.35, emissive: elHex, emissiveIntensity: 0.24,
+    });
+    // Wrapped tapered grip + faceted crystal pommel
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * s, 0.032 * s, 0.38 * s, 10), darkMetal);
+    hilt.position.y = -0.10 * s; w.add(hilt);
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.055 * s, 0), goldM);
+    pommel.position.y = -0.31 * s; pommel.scale.set(1, 1.3, 1); w.add(pommel);
+    // Sculpted swept winged crossguard
+    const gSh = new THREE.Shape();
+    gSh.moveTo(-0.26 * s, 0.02 * s);
+    gSh.quadraticCurveTo(-0.14 * s, 0.10 * s, 0, 0.08 * s);
+    gSh.quadraticCurveTo(0.14 * s, 0.10 * s, 0.26 * s, 0.02 * s);
+    gSh.quadraticCurveTo(0.16 * s, -0.05 * s, 0, -0.02 * s);
+    gSh.quadraticCurveTo(-0.16 * s, -0.05 * s, -0.26 * s, 0.02 * s);
+    const gGeo = new THREE.ExtrudeGeometry(gSh, { depth: 0.045 * s, bevelEnabled: true, bevelThickness: 0.014 * s, bevelSize: 0.012 * s, bevelSegments: 2 });
+    gGeo.center();
+    const guard = new THREE.Mesh(gGeo, goldM); guard.position.y = 0.11 * s; w.add(guard);
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.052 * s, 0), gemM);
+    gem.position.set(0, 0.11 * s, 0); gem.scale.set(0.85, 1.2, 0.85); w.add(gem);
+    // Sculpted Genshin fantasy blade (flared ricasso -> tapered diamond waist -> dramatic leaf point!)
+    const bSh = new THREE.Shape();
+    const bw = big ? 0.125 : 0.072, bl = big ? 1.52 : 1.32;
+    bSh.moveTo(-bw * 0.85, 0);
+    bSh.lineTo(-bw * 1.18, bl * 0.16);
+    bSh.lineTo(-bw * 0.78, bl * 0.28);
+    bSh.lineTo(-bw * 0.96, bl * 0.72);
+    bSh.quadraticCurveTo(-bw * 0.52, bl * 0.90, 0, bl * 1.14);
+    bSh.quadraticCurveTo(bw * 0.52, bl * 0.90, bw * 0.96, bl * 0.72);
+    bSh.lineTo(bw * 0.78, bl * 0.28);
+    bSh.lineTo(bw * 1.18, bl * 0.16);
+    bSh.lineTo(bw * 0.85, 0);
+    bSh.closePath();
+    const bGeo = new THREE.ExtrudeGeometry(bSh, { depth: 0.022 * s, bevelEnabled: true, bevelThickness: 0.018 * s, bevelSize: 0.014 * s, bevelSegments: 2 });
+    bGeo.translate(0, 0.13 * s, -0.011 * s);
+    const blade = new THREE.Mesh(bGeo, bladeM); blade.castShadow = true; w.add(blade);
+    // Glowing elemental fuller spine + sculpted luminous edge aura
+    const fSh = new THREE.Shape();
+    fSh.moveTo(-bw * 0.24, bl * 0.06); fSh.lineTo(0, bl * 0.92); fSh.lineTo(bw * 0.24, bl * 0.06); fSh.closePath();
+    const fGeo = new THREE.ExtrudeGeometry(fSh, { depth: 0.068 * s, bevelEnabled: false });
+    fGeo.translate(0, 0.13 * s, -0.034 * s);
+    w.add(new THREE.Mesh(fGeo, gemM));
+    const auraGeo = bGeo.clone();
+    const bladeAura = new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.34, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+    bladeAura.scale.set(1.24, 1.04, 1.9);
+    bladeAura.position.y = -0.02;
+    w.add(bladeAura);
     w.userData.bladeAura = bladeAura;
-    const tip = new THREE.Mesh(new THREE.ConeGeometry(big ? 0.162 : 0.086, big ? 0.42 : 0.30, 4), bladeM); tip.position.y = big ? 2.06 : 1.48; tip.rotation.y = Math.PI / 4; tip.scale.set(1, 1, 0.42); w.add(tip);
     return w;
   } else if (def.wType === 'bow') {
     const w = new THREE.Group(); w.userData.isBow = true;
-    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.045, 8, 20, Math.PI * 1.15), makeAnimeCharMat(0xa8e2ff, { m: 0.8, r: 0.2, env: 1.0, em: elHex, ei: 0.22 }));
-    arc.rotation.set(0, Math.PI / 2, -Math.PI * 0.57); w.add(arc);
-    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.2, 4), new THREE.MeshBasicMaterial({ color: 0xfff8de })); str.position.set(0, 0, -0.15); w.add(str);
+    const limbM = makeAnimeCharMat(0xbceaff, { m: 0.85, r: 0.16, env: 1.2, em: elHex, ei: 0.28 });
+    // Sculpted recurve bow curve (upper + lower celestial wings!)
+    const pts = [
+      new THREE.Vector3(0, -0.78, -0.22),
+      new THREE.Vector3(0, -0.52, 0.04),
+      new THREE.Vector3(0, -0.18, 0.18),
+      new THREE.Vector3(0, 0, 0.14),
+      new THREE.Vector3(0, 0.18, 0.18),
+      new THREE.Vector3(0, 0.52, 0.04),
+      new THREE.Vector3(0, 0.78, -0.22),
+    ];
+    const bowCurve = new THREE.CatmullRomCurve3(pts);
+    const arc = new THREE.Mesh(new THREE.TubeGeometry(bowCurve, 26, 0.036, 8, false), limbM);
+    arc.castShadow = true; w.add(arc);
+    // Golden accent ornaments at grip & limb tips
+    [0, -0.52, 0.52].forEach((yy, idx) => {
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(idx === 0 ? 0.055 : 0.044, 0.014, 6, 14), goldM);
+      ring.rotation.x = Math.PI / 2; ring.position.set(0, yy, idx === 0 ? 0.14 : 0.04); w.add(ring);
+    });
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), gemM); gem.position.set(0, 0, 0.22); w.add(gem);
+    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.56, 5), new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.9 }));
+    str.position.set(0, 0, -0.22); w.add(str);
+    // Floating luminous nocked elemental arrow
+    const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.034, 0.92, 5), new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
+    arrow.rotation.x = Math.PI / 2; arrow.position.set(0, 0, 0.26); w.add(arrow);
+    w.userData.bladeAura = arrow;
     return w;
   }
   return null;
