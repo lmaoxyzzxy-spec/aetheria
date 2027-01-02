@@ -14,6 +14,11 @@ import { createChunkStreamer } from './chunks.js';
 import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, VOID, WATER_Y } from './world.js';
 import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures, makeHeroWeapon, makeGlider, addContactShadow } from './models.js';
 import { preloadCoreAvatars, buildRealisticHeroInstance, animateRealisticHero, isRealisticMode, setRealisticMode, setCustomAvatarBlobUrl } from './avatars.js';
+import {
+  makeSlashMesh, makeMagicCircle, makeAnemoTornado, makePyroDomain, makePyroPhoenix,
+  makeCryoLotus, makeLightningBolt, makeHydroSwordsGroup, makeGeoMeteor,
+  makeDendroSanctuary, makeWindBlackhole, makeDashBurst,
+} from './vfx.js';
 import { resolveElementalReaction } from './combat.js';
 import { createUI } from './ui.js';
 
@@ -249,9 +254,21 @@ function addRing(x, y, z, maxR, dur, hex) {
   G.fx.push({ mesh: m, maxR, t: 0, dur, kind: 'ring' });
 }
 function addSlashArc(x, y, z, yaw, innerR, outerR, dur, hex, tiltX = -Math.PI / 2, tiltZ = 0) {
-  const m = new THREE.Mesh(new THREE.RingGeometry(innerR, outerR, 24, 1, -1.25, 2.5), new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending }));
-  m.rotation.x = tiltX; m.rotation.z = yaw - Math.PI / 2 + tiltZ; m.position.set(x, y, z); scene.add(m);
-  G.fx.push({ mesh: m, maxR: 1.38, t: 0, dur, kind: 'ring' });
+  const m = makeSlashMesh(innerR, outerR, hex, tiltX, yaw - Math.PI / 2 + tiltZ);
+  m.position.set(x, y, z); scene.add(m);
+  G.fx.push({ mesh: m, maxR: 1.28, t: 0, dur, kind: 'slash' });
+}
+function addMagicWave(x, y, z, r, dur, hex) {
+  const m = makeMagicCircle(r, hex); m.position.set(x, y + 0.16, z); scene.add(m);
+  G.fx.push({ mesh: m, maxR: 1.25, t: 0, dur, kind: 'magic' });
+}
+function addBoltFX(x, y, z, h, hex, dur = 0.36) {
+  const b = makeLightningBolt(x, y, z, h, hex); scene.add(b);
+  G.fx.push({ mesh: b, t: 0, dur, kind: 'groupFade' });
+}
+function addDashRing(x, y, z, yaw, hex) {
+  const d = makeDashBurst(x, y, z, yaw, hex); scene.add(d);
+  G.fx.push({ mesh: d, maxR: 2.3, t: 0, dur: 0.34, kind: 'groupRing' });
 }
 function addPillar(x, y, z, r, h, dur, hex) {
   const m = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.55, r, h, 16, 1, true), new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false }));
@@ -573,59 +590,67 @@ function useSkillE(isHold = false) {
     G.p.spin = isHold ? 0.85 : 0.45;
     G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - G.p.x, e.z - G.p.z) < (isHold ? 13 : 9) && e.type !== 'boss') { e.x = lerp(e.x, G.p.x, isHold ? 0.68 : 0.42); e.z = lerp(e.z, G.p.z, isHold ? 0.68 : 0.42); } });
     aoePlayer(G.p.x, G.p.z, isHold ? 10.5 : 7.8, ah.atk * mult, 'anemo', isHold ? 14 : 9);
-    addRing(G.p.x, G.p.y + 0.4, G.p.z, isHold ? 10.5 : 8.0, 0.55, elH); burst(G.p.x, G.p.y + 1.2, G.p.z, elH, isHold ? 34 : 22, 9);
+    addMagicWave(G.p.x, G.p.y, G.p.z, isHold ? 10.2 : 7.6, 0.72, elH);
+    addSlashArc(G.p.x, G.p.y + 1.1, G.p.z, G.p.yaw, 2.0, isHold ? 9.5 : 6.8, 0.36, elH);
+    addSlashArc(G.p.x, G.p.y + 1.5, G.p.z, G.p.yaw + 2.2, 1.5, isHold ? 8.2 : 5.5, 0.42, 0xc2fff0, -Math.PI / 2, 0.4);
+    burst(G.p.x, G.p.y + 1.2, G.p.z, elH, isHold ? 42 : 26, 11);
   } else if (def.id === 'diemly') {
     const cnt = isHold ? 3 : 1;
     for (let i = 0; i < cnt; i++) {
       const dist = 2.4 + i * 2.2;
       aoePlayer(G.p.x + fx * dist, G.p.z + fz * dist, isHold ? 6.8 : 6.0, ah.atk * (mult / (isHold ? 1.8 : 1)), 'pyro', 11);
-      addSlashArc(G.p.x + fx * (dist * 0.6), G.p.y + 1.05, G.p.z + fz * (dist * 0.6), G.p.yaw, 1.8, isHold ? 6.0 : 5.0, 0.34 + i * 0.08, 0xff7838);
+      addSlashArc(G.p.x + fx * (dist * 0.6), G.p.y + 1.05, G.p.z + fz * (dist * 0.6), G.p.yaw, 1.6, isHold ? 6.6 : 5.4, 0.36 + i * 0.08, 0xff7838);
+      addMagicWave(G.p.x + fx * dist, G.p.y, G.p.z + fz * dist, 5.2, 0.52, 0xff5a22);
     }
-    burst(G.p.x + fx * 3, G.p.y + 1.0, G.p.z + fz * 3, 0xff9a38, 28, 9); G.shake = isHold ? 0.65 : 0.45;
+    burst(G.p.x + fx * 3, G.p.y + 1.0, G.p.z + fz * 3, 0xffa838, 34, 10); G.shake = isHold ? 0.65 : 0.45;
   } else if (def.id === 'bangdao') {
     const n = isHold ? 3 : 2;
+    addMagicWave(G.p.x, G.p.y, G.p.z, 5.8, 0.55, 0x82e0ff);
     for (let i = -n; i <= n; i++) {
       const a = G.p.yaw + i * (isHold ? 0.14 : 0.17);
       fireProj(G.p.x, G.p.y + 1.5, G.p.z, Math.sin(a) * (isHold ? 40 : 34), 1.4, Math.cos(a) * (isHold ? 40 : 34), ah.atk * (isHold ? 1.45 : 1.15) * talMult(ah, 'e'), 'cryo', 'p', 1.8, 0.32);
     }
   } else if (def.id === 'loivan') {
     const tgts = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 24).slice(0, isHold ? 6 : 3);
-    tgts.forEach((t) => { damageEnemy(t, ah.atk * (isHold ? 2.4 : 2.0) * talMult(ah, 'e'), 'electro', 4); addPillar(t.x, t.y, t.z, 0.75, 18, 0.32, elH); burst(t.x, t.y + 1.2, t.z, elH, 14, 6); });
-    if (!tgts.length) addPillar(G.p.x + fx * 6, G.p.y, G.p.z + fz * 6, 0.75, 16, 0.32, elH);
+    tgts.forEach((t) => { damageEnemy(t, ah.atk * (isHold ? 2.4 : 2.0) * talMult(ah, 'e'), 'electro', 4); addBoltFX(t.x, t.y, t.z, 20, elH, 0.38); addMagicWave(t.x, t.y, t.z, 3.8, 0.45, elH); burst(t.x, t.y + 1.2, t.z, elH, 18, 7); });
+    if (!tgts.length) { addBoltFX(G.p.x + fx * 6, G.p.y, G.p.z + fz * 6, 18, elH, 0.38); addMagicWave(G.p.x + fx * 6, G.p.y, G.p.z + fz * 6, 4.2, 0.45, elH); }
   } else if (def.id === 'hailam') {
     if (isHold) {
       ah.hp = Math.min(ah.maxHp, ah.hp + ah.maxHp * 0.22);
       UI.toast('Màn Mưa Chữa Lành +22% HP!', 'good');
       aoePlayer(G.p.x, G.p.z, 8.5, ah.atk * 1.9 * talMult(ah, 'e'), 'hydro', 5);
-      addRing(G.p.x, G.p.y + 0.3, G.p.z, 9.0, 0.85, 0x45d8ff);
+      addMagicWave(G.p.x, G.p.y, G.p.z, 8.8, 0.9, 0x45d8ff);
+      burst(G.p.x, G.p.y + 4.0, G.p.z, 0x7ce8ff, 34, 8);
     } else {
       aoePlayer(G.p.x + fx * 2.4, G.p.z + fz * 2.4, 5.8, ah.atk * 2.2 * talMult(ah, 'e'), 'hydro', 8);
-      addSlashArc(G.p.x + fx * 1.2, G.p.y + 1.1, G.p.z + fz * 1.2, G.p.yaw, 1.5, 5.2, 0.35, 0x45d8ff);
+      addSlashArc(G.p.x + fx * 1.2, G.p.y + 1.1, G.p.z + fz * 1.2, G.p.yaw, 1.5, 5.6, 0.38, 0x45d8ff);
     }
   } else if (def.id === 'nhamquan') {
     if (isHold) {
       G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.35); G.shieldColor = 0xf5c452;
       UI.toast('Khiên Ngọc Bảo Hộ kích hoạt!', 'gold');
-      addRing(G.p.x, G.p.y + 0.2, G.p.z, 6.5, 0.55, 0xf5c452);
+      addMagicWave(G.p.x, G.p.y, G.p.z, 6.8, 0.72, 0xf5c452);
       aoePlayer(G.p.x, G.p.z, 6.0, ah.atk * 1.5 * talMult(ah, 'e'), 'geo', 9);
     } else {
       const px = G.p.x + fx * 3.5, pz = G.p.z + fz * 3.5, py = getHeight(px, pz);
-      const pil = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.6, 1.1), new THREE.MeshToonMaterial({ color: 0xd9a84c }));
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(1.1, 4.6, 1.1), new THREE.MeshStandardMaterial({ color: 0xd9a84c, emissive: 0xb06e14, emissiveIntensity: 0.45, metalness: 0.65, roughness: 0.3 }));
       pil.position.set(px, py + 2.3, pz); scene.add(pil);
+      addMagicWave(px, py, pz, 5.8, 0.7, 0xf5c452);
       G.burstFields.push({ kind: 'geoPillar', mesh: pil, x: px, y: py, z: pz, life: 12, tick: 0.4, dmg: ah.atk * 0.85 * talMult(ah, 'e') });
       aoePlayer(px, pz, 5.5, ah.atk * 1.8 * talMult(ah, 'e'), 'geo', 8);
     }
   } else if (def.id === 'thaomien') {
     aoePlayer(G.p.x, G.p.z, isHold ? 11.5 : 7.8, ah.atk * mult, 'dendro', 4);
-    addRing(G.p.x, G.p.y + 0.3, G.p.z, isHold ? 11.5 : 8.0, 0.55, 0x7be856);
-    burst(G.p.x, G.p.y + 1.1, G.p.z, 0x7be856, 26, 8);
+    addMagicWave(G.p.x, G.p.y, G.p.z, isHold ? 11.5 : 8.0, 0.78, 0x7be856);
+    burst(G.p.x, G.p.y + 1.1, G.p.z, 0x7be856, 32, 9);
   } else if (def.id === 'phongvu') {
     if (isHold) {
       G.p.vy = 18.5; G.p.grounded = false; G.p.gliding = true;
+      addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, 0x7ef7cc);
       UI.toast('Dòng Gió nâng cao — Bung Cánh Gió!', 'good'); SFX.play('glide');
     }
     aoePlayer(G.p.x, G.p.z, 7.5, ah.atk * mult, 'anemo', 12);
-    addRing(G.p.x, G.p.y + 0.3, G.p.z, 7.8, 0.55, 0x7ef7cc);
+    addMagicWave(G.p.x, G.p.y, G.p.z, 7.8, 0.65, 0x7ef7cc);
   }
 }
 
@@ -639,48 +664,44 @@ function useSkillQ() {
   const qDmg = ah.atk * talMult(ah, 'q');
   SFX.play(def.el === 'geo' || def.el === 'dendro' || def.el === 'hydro' ? 'anemo' : def.el); SFX.play('react');
   UI.showReaction(def.qName.toUpperCase(), ELEMENTS[def.el].color);
-  addRing(G.p.x, G.p.y + 0.3, G.p.z, 12, 0.8, elH);
-  burst(G.p.x + fx * 3, G.p.y + 2.0, G.p.z + fz * 3, elH, 36, 10);
+  addMagicWave(G.p.x, G.p.y, G.p.z, 11.5, 0.95, elH);
+  burst(G.p.x + fx * 3, G.p.y + 2.0, G.p.z + fz * 3, elH, 46, 12);
 
   if (def.id === 'traveler') {
-    const tor = new THREE.Mesh(new THREE.CylinderGeometry(3.2, 1.0, 9.0, 12, 1, true), new THREE.MeshBasicMaterial({ color: 0x54e0b8, side: THREE.DoubleSide, transparent: true, opacity: 0.65, wireframe: true }));
-    tor.position.set(G.p.x + fx * 3, G.p.y + 4.5, G.p.z + fz * 3); scene.add(tor);
-    G.burstFields.push({ kind: 'tornado', mesh: tor, x: tor.position.x, y: G.p.y, z: tor.position.z, vx: fx * 4.5, vz: fz * 4.5, el: 'anemo', life: 7.0, tick: 0.4, dmg: qDmg * 1.1 });
+    const tor = makeAnemoTornado(elH);
+    tor.position.set(G.p.x + fx * 6.0, G.p.y, G.p.z + fz * 6.0); scene.add(tor);
+    G.burstFields.push({ kind: 'tornado', mesh: tor, x: tor.position.x, y: G.p.y, z: tor.position.z, vx: fx * 4.2, vz: fz * 4.2, el: 'anemo', life: 7.0, tick: 0.4, dmg: qDmg * 1.1 });
   } else if (def.id === 'diemly') {
     aoePlayer(G.p.x + fx * 5, G.p.z + fz * 5, 11.5, qDmg * 3.8, 'pyro', 12);
-    const rng = new THREE.Mesh(new THREE.RingGeometry(0.5, 9.5, 32), new THREE.MeshBasicMaterial({ color: 0xff7038, side: THREE.DoubleSide, transparent: true, opacity: 0.3, depthWrite: false }));
-    rng.rotation.x = -Math.PI / 2; rng.position.set(G.p.x, G.p.y + 0.25, G.p.z); scene.add(rng);
-    G.burstFields.push({ kind: 'pyroField', mesh: rng, x: G.p.x, y: G.p.y, z: G.p.z, life: 8.0, tick: 1.0, dmg: qDmg * 0.9 });
+    const bird = makePyroPhoenix(); bird.position.set(G.p.x, G.p.y + 1.8, G.p.z); bird.rotation.y = G.p.yaw; scene.add(bird);
+    G.burstFields.push({ kind: 'phoenix', mesh: bird, x: G.p.x, y: G.p.y + 1.8, z: G.p.z, vx: fx * 18, vz: fz * 18, life: 1.6, tick: 0.35, dmg: qDmg * 1.2 });
+    const dom = makePyroDomain(9.5); dom.position.set(G.p.x, G.p.y, G.p.z); scene.add(dom);
+    G.burstFields.push({ kind: 'pyroField', mesh: dom, x: G.p.x, y: G.p.y, z: G.p.z, life: 8.0, tick: 1.0, dmg: qDmg * 0.9 });
   } else if (def.id === 'bangdao') {
-    const lot = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), new THREE.MeshBasicMaterial({ color: 0x82e0ff, wireframe: true }));
-    lot.position.set(G.p.x + fx * 3, G.p.y + 4.2, G.p.z + fz * 3); scene.add(lot);
+    const lot = makeCryoLotus(); lot.position.set(G.p.x + fx * 3, G.p.y + 4.1, G.p.z + fz * 3); scene.add(lot);
     G.burstFields.push({ kind: 'cryoLotus', mesh: lot, x: lot.position.x, y: G.p.y, z: lot.position.z, life: 8.0, tick: 0.6, dmg: qDmg * 1.25 });
   } else if (def.id === 'loivan') {
-    const rg = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.14, 8, 28), new THREE.MeshBasicMaterial({ color: 0xc48aff }));
-    rg.rotation.x = Math.PI / 2; scene.add(rg);
+    const rg = new THREE.Group();
+    const t1 = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.14, 8, 36), new THREE.MeshBasicMaterial({ color: 0xc48aff, blending: THREE.AdditiveBlending }));
+    const t2 = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.06, 6, 36), new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending }));
+    t1.rotation.x = Math.PI / 2; t2.rotation.x = Math.PI / 2.2; rg.add(t1, t2); scene.add(rg);
     G.burstFields.push({ kind: 'electroRing', mesh: rg, life: 9.0, cd: 0, dmg: qDmg * 0.95 });
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; addBoltFX(G.p.x + Math.cos(a) * 5.5, G.p.y, G.p.z + Math.sin(a) * 5.5, 22, 0xc48aff, 0.45); }
     aoePlayer(G.p.x, G.p.z, 10, qDmg * 2.2, 'electro', 8);
   } else if (def.id === 'hailam') {
-    const grp = new THREE.Group();
-    for (let i = 0; i < 4; i++) {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(0.22, 1.8, 0.08), new THREE.MeshBasicMaterial({ color: 0x49b3ff }));
-      const a = (i / 4) * TAU; sw.position.set(Math.cos(a) * 2.6, 1.3, Math.sin(a) * 2.6); grp.add(sw);
-    }
-    scene.add(grp);
+    const grp = makeHydroSwordsGroup(); scene.add(grp);
     G.burstFields.push({ kind: 'hydroSwords', mesh: grp, life: 9.0, tick: 1.0, dmg: qDmg * 1.25 });
   } else if (def.id === 'nhamquan') {
     const tx = G.p.x + fx * 6, tz = G.p.z + fz * 6, ty = getHeight(tx, tz);
-    const met = new THREE.Mesh(new THREE.DodecahedronGeometry(3.8, 1), new THREE.MeshToonMaterial({ color: 0xf5b942, emissive: 0xc26e12, emissiveIntensity: 0.4 }));
-    met.position.set(tx, ty + 24, tz); scene.add(met);
+    const met = makeGeoMeteor(); met.position.set(tx, ty + 24, tz); scene.add(met);
+    addMagicWave(tx, ty, tz, 11.5, 0.9, 0xf5c452);
     G.burstFields.push({ kind: 'meteor', mesh: met, x: tx, y: ty, z: tz, life: 0.85, dmg: qDmg * 5.2 });
     if (ah.constel >= 2) { G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.35); G.shieldColor = 0xf5c452; }
   } else if (def.id === 'thaomien') {
-    const dom = new THREE.Mesh(new THREE.RingGeometry(0.6, 12.0, 32), new THREE.MeshBasicMaterial({ color: 0x7be856, side: THREE.DoubleSide, transparent: true, opacity: 0.25, depthWrite: false }));
-    dom.rotation.x = -Math.PI / 2; dom.position.set(G.p.x, G.p.y + 0.25, G.p.z); scene.add(dom);
+    const dom = makeDendroSanctuary(11.5); dom.position.set(G.p.x, G.p.y, G.p.z); scene.add(dom);
     G.burstFields.push({ kind: 'dendroField', mesh: dom, x: G.p.x, y: G.p.y, z: G.p.z, life: 9.0, tick: 1.1, dmg: qDmg * 1.1 });
   } else if (def.id === 'phongvu') {
-    const bh = new THREE.Mesh(new THREE.SphereGeometry(2.4, 14, 10), new THREE.MeshBasicMaterial({ color: 0x54e0b8, wireframe: true }));
-    bh.position.set(G.p.x + fx * 6, G.p.y + 3.2, G.p.z + fz * 6); scene.add(bh);
+    const bh = makeWindBlackhole(); bh.position.set(G.p.x + fx * 6, G.p.y + 3.2, G.p.z + fz * 6); scene.add(bh);
     G.burstFields.push({ kind: 'blackhole', mesh: bh, x: bh.position.x, y: G.p.y, z: bh.position.z, el: 'anemo', life: 7.0, tick: 0.5, dmg: qDmg * 1.0 });
   }
 }
@@ -842,8 +863,8 @@ function updateSky(dt) {
 
 function handleJumpOrGlide() {
   if (G.p.climbing) { G.p.climbing = false; G.p.vy = 10.5; G.p.grounded = false; SFX.play('jump'); return; }
-  if (G.p.grounded || G.p.swimming) { G.p.vy = 10.8; G.p.grounded = false; G.p.swimming = false; G.p.gliding = false; SFX.play('jump'); }
-  else if (!G.p.gliding && G.stam > 4) { G.p.gliding = true; G.p.vy = Math.max(-1.6, G.p.vy); SFX.play('glide'); }
+  if (G.p.grounded || G.p.swimming) { G.p.vy = 10.8; G.p.grounded = false; G.p.swimming = false; G.p.gliding = false; addRing(G.p.x, G.p.y, G.p.z, 2.5, 0.38, 0xe8ffef); burst(G.p.x, G.p.y + 0.15, G.p.z, 0xd8f7b8, 8, 4); SFX.play('jump'); }
+  else if (!G.p.gliding && G.stam > 4) { G.p.gliding = true; G.p.vy = Math.max(-1.6, G.p.vy); addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex); burst(G.p.x, G.p.y + 1.0, G.p.z, 0xffffff, 14, 6); SFX.play('glide'); }
   else if (G.p.gliding) G.p.gliding = false;
 }
 
@@ -910,18 +931,40 @@ function updatePlayer(dt) {
       if (p.plunging) {
         p.plunging = false; const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
         aoePlayer(p.x, p.z, 7.6, ah.atk * 2.8 * talMult(ah, 'na'), def.el, 12);
-        addRing(p.x, groundY + 0.2, p.z, 8.2, 0.55, ELEMENTS[def.el].hex);
-        burst(p.x, groundY + 0.6, p.z, ELEMENTS[def.el].hex, 30, 10); G.shake = 0.72; SFX.play('react');
+        addMagicWave(p.x, groundY + 0.15, p.z, 8.6, 0.65, ELEMENTS[def.el].hex);
+        burst(p.x, groundY + 0.6, p.z, ELEMENTS[def.el].hex, 36, 12); G.shake = 0.72; SFX.play('react');
+      } else if (!p.grounded && p.vy < -6) {
+        addRing(p.x, groundY + 0.08, p.z, 2.8, 0.36, 0xe8f5cf); burst(p.x, groundY + 0.15, p.z, 0xdff2b8, 10, 4.5);
       }
       p.y = groundY; p.vy = 0; p.grounded = true; p.gliding = false; p.swimming = false;
     } else { p.grounded = false; p.swimming = false; }
   }
-  if (sprinting && moving) {
-    G.stam = Math.max(0, G.stam - 18 * dt);
+  const curElHex = ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex;
+  if (moving && p.grounded && !p.swimming) {
     footDustT -= dt;
-    if (footDustT <= 0 && p.grounded && !p.swimming) { footDustT = 0.14; burst(p.x, p.y + 0.15, p.z, 0xe8f5cf, 2, 1.8); }
+    const znM = getZone(p.x, p.z);
+    const stepCol = (znM === 4 || znM === 9) ? 0xecf8ff : (znM === 3 || znM === 7) ? 0xffbe54 : znM === 8 ? 0xffb8d8 : 0xb8f078;
+    if (sprinting) {
+      G.stam = Math.max(0, G.stam - 18 * dt);
+      if (footDustT <= 0) {
+        footDustT = 0.11;
+        burst(p.x, p.y + 0.18, p.z, stepCol, 4, 3.2);
+        burst(p.x - Math.sin(p.yaw) * 0.45, p.y + 0.9, p.z - Math.cos(p.yaw) * 0.45, curElHex, 2, 2.0);
+        if (Math.random() < 0.55) addDashRing(p.x - Math.sin(p.yaw) * 0.35, p.y, p.z - Math.cos(p.yaw) * 0.35, p.yaw, curElHex);
+      }
+    } else if (footDustT <= 0) {
+      footDustT = 0.22; burst(p.x, p.y + 0.14, p.z, stepCol, 3, 2.0);
+    }
+  } else if (p.gliding) {
+    footDustT -= dt;
+    if (footDustT <= 0) {
+      footDustT = 0.06;
+      const rx = Math.cos(p.yaw) * 1.9, rz = -Math.sin(p.yaw) * 1.9;
+      burst(p.x + rx, p.y + 1.45, p.z + rz, curElHex, 1, 0.8);
+      burst(p.x - rx, p.y + 1.45, p.z - rz, 0xffffff, 1, 0.8);
+    }
   } else if (!p.gliding && !p.climbing && !(p.swimming && moving)) G.stam = Math.min(G.maxStam, G.stam + 26 * dt);
-  if (p.swimming && moving) { footDustT -= dt; if (footDustT <= 0) { footDustT = 0.28; addRing(p.x, WATER_Y + 0.06, p.z, 1.6, 0.5, 0xffffff); } }
+  if (p.swimming && moving) { footDustT -= dt; if (footDustT <= 0) { footDustT = 0.22; addRing(p.x, WATER_Y + 0.06, p.z, 2.2, 0.55, 0xc8f4ff); } }
   if (moving) p.yaw = lerpAngle(p.yaw, Math.atan2(mx, mz), dt * 12);
 
   world.windOrbs.forEach((o) => {
@@ -1076,18 +1119,26 @@ function updateFX(dt) {
   G.burstFields.forEach((f) => {
     f.life -= dt;
     if (f.kind === 'tornado') {
-      f.x += f.vx * dt; f.z += f.vz * dt; f.mesh.position.set(f.x, getHeight(f.x, f.z) + 4.5, f.z); f.mesh.rotation.y += dt * 7;
+      f.x += f.vx * dt; f.z += f.vz * dt; f.mesh.position.set(f.x, getHeight(f.x, f.z), f.z);
+      f.mesh.userData.shells?.forEach((s, idx) => { s.material.uniforms.uTime.value = G.t; s.rotation.y += dt * (idx % 2 ? -5 : 4); });
+      if (f.mesh.userData.sigil) f.mesh.userData.sigil.material.uniforms.uTime.value = G.t;
       f.tick -= dt; if (f.tick <= 0) {
         f.tick = 0.45;
-        G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 8.5) { if (f.el === 'anemo' && e.aura && e.aura !== 'anemo' && e.aura !== 'geo' && e.aura !== 'dendro') { f.el = e.aura; f.mesh.material.color.setHex(ELEMENTS[f.el].hex); } if (e.type !== 'boss') { e.x = lerp(e.x, f.x, 0.35); e.z = lerp(e.z, f.z, 0.35); } damageEnemy(e, f.dmg, f.el, 3); } });
+        G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 8.5) { if (f.el === 'anemo' && e.aura && e.aura !== 'anemo' && e.aura !== 'geo' && e.aura !== 'dendro') { f.el = e.aura; f.mesh.userData.setColor?.(ELEMENTS[f.el].hex); } if (e.type !== 'boss') { e.x = lerp(e.x, f.x, 0.35); e.z = lerp(e.z, f.z, 0.35); } damageEnemy(e, f.dmg, f.el, 3); } });
       }
+    } else if (f.kind === 'phoenix') {
+      f.x += f.vx * dt; f.z += f.vz * dt; f.mesh.position.set(f.x, getHeight(f.x, f.z) + 1.8, f.z);
+      burst(f.x, f.mesh.position.y, f.z, 0xffaa38, 3, 5);
+      f.tick -= dt; if (f.tick <= 0) { f.tick = 0.3; aoePlayer(f.x, f.z, 6.5, f.dmg, 'pyro', 10); }
     } else if (f.kind === 'blackhole') {
-      f.mesh.rotation.y += dt * 6; f.mesh.rotation.x += dt * 3;
+      if (f.mesh.userData.r1) { f.mesh.userData.r1.rotation.z += dt * 7; f.mesh.userData.r2.rotation.y -= dt * 5; }
       f.tick -= dt; if (f.tick <= 0) {
         f.tick = 0.5;
         G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 12) { if (e.type !== 'boss') { e.x = lerp(e.x, f.x, 0.5); e.z = lerp(e.z, f.z, 0.5); } damageEnemy(e, f.dmg, f.el, 2); } });
       }
     } else if (f.kind === 'pyroField' || f.kind === 'dendroField' || f.kind === 'geoPillar') {
+      if (f.mesh.userData?.sigil) f.mesh.userData.sigil.material.uniforms.uTime.value = G.t;
+      if (f.mesh.userData?.wall) f.mesh.userData.wall.material.uniforms.uTime.value = G.t;
       f.tick -= dt; if (f.tick <= 0) {
         f.tick = f.kind === 'geoPillar' ? 1.5 : 1.0;
         const elT = f.kind === 'pyroField' ? 'pyro' : f.kind === 'dendroField' ? 'dendro' : 'geo';
@@ -1095,11 +1146,12 @@ function updateFX(dt) {
         addRing(f.x, f.y + 0.2, f.z, f.kind === 'geoPillar' ? 6.5 : 10, 0.45, ELEMENTS[elT].hex);
       }
     } else if (f.kind === 'cryoLotus') {
-      f.mesh.rotation.y += dt * 3.5; f.mesh.rotation.z += dt * 1.4;
+      if (f.mesh.userData?.tier1) { f.mesh.userData.tier1.rotation.y += dt * 2.4; f.mesh.userData.tier2.rotation.y -= dt * 3.6; f.mesh.userData.sigil.material.uniforms.uTime.value = G.t; }
+      else { f.mesh.rotation.y += dt * 3.5; f.mesh.rotation.z += dt * 1.4; }
       f.tick -= dt; if (f.tick <= 0) { f.tick = 0.65; aoePlayer(f.x, f.z, 10, f.dmg, 'cryo', 2); burst(f.x + rand(-5, 5), f.y + 5, f.z + rand(-5, 5), 0x82e0ff, 6, 4); }
     } else if (f.kind === 'electroRing') {
       if (f.cd > 0) f.cd -= dt;
-      f.mesh.position.set(G.p.x, G.p.y + 1.2, G.p.z); f.mesh.rotation.z += dt * 3;
+      f.mesh.position.set(G.p.x, G.p.y + 1.2, G.p.z); f.mesh.rotation.y += dt * 3.5;
     } else if (f.kind === 'hydroSwords') {
       f.mesh.position.set(G.p.x, G.p.y, G.p.z); f.mesh.rotation.y += dt * 3.8;
       f.tick -= dt; if (f.tick <= 0) {
@@ -1132,8 +1184,24 @@ function updateFX(dt) {
   G.parts.forEach((q) => { q.life -= dt; q.vy -= 11 * dt; q.mesh.position.x += q.vx * dt; q.mesh.position.y += q.vy * dt; q.mesh.position.z += q.vz * dt; q.mesh.material.opacity = clamp(q.life / q.max, 0, 1); });
   G.parts.filter((q) => q.life <= 0).forEach((q) => { scene.remove(q.mesh); q.mesh.material.dispose(); });
   G.parts = G.parts.filter((q) => q.life > 0);
-  G.fx.forEach((f) => { f.t += dt; const u = clamp(f.t / f.dur, 0, 1); if (f.kind === 'ring') { f.mesh.scale.setScalar(Math.max(0.2, f.maxR * u)); f.mesh.material.opacity = 1 - u; } else { f.mesh.material.opacity = (1 - u) * 0.72; f.mesh.scale.set(1 + u * 0.4, 1, 1 + u * 0.4); } });
-  G.fx.filter((f) => f.t >= f.dur).forEach((f) => { scene.remove(f.mesh); f.mesh.material.dispose(); });
+  G.fx.forEach((f) => {
+    f.t += dt; const u = clamp(f.t / f.dur, 0, 1);
+    if (f.kind === 'slash') {
+      f.mesh.material.uniforms.uProg.value = u;
+      f.mesh.scale.setScalar(0.85 + u * 0.45);
+    } else if (f.kind === 'magic') {
+      f.mesh.material.uniforms.uTime.value = G.t;
+      f.mesh.material.uniforms.uOpacity.value = 1 - u;
+      f.mesh.scale.setScalar(0.55 + u * 0.7);
+    } else if (f.kind === 'groupFade') {
+      f.mesh.traverse((o) => { if (o.material) o.material.opacity = (1 - u); });
+    } else if (f.kind === 'groupRing') {
+      f.mesh.scale.setScalar(0.6 + u * f.maxR);
+      f.mesh.traverse((o) => { if (o.material) o.material.opacity = (1 - u) * 0.9; });
+    } else if (f.kind === 'ring') { f.mesh.scale.setScalar(Math.max(0.2, f.maxR * u)); f.mesh.material.opacity = 1 - u; }
+    else { f.mesh.material.opacity = (1 - u) * 0.72; f.mesh.scale.set(1 + u * 0.4, 1, 1 + u * 0.4); }
+  });
+  G.fx.filter((f) => f.t >= f.dur).forEach((f) => { scene.remove(f.mesh); f.mesh.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); }); });
   G.fx = G.fx.filter((f) => f.t < f.dur);
 
   const zn = G.state === 'play' ? getZone(G.p.x, G.p.z) : 0;
@@ -1263,7 +1331,7 @@ function bindEvents() {
     if (G.state !== 'play') return;
     if (k === 'space') handleJumpOrGlide();
     else if (k === 'tab') toggleLockTarget();
-    else if (k === 'shift' && G.stam >= 14 && G.p.grounded && !G.p.gliding) { G.p.dashT = 0.24; G.p.invuln = 0.34; G.stam -= 14; SFX.play('dash'); }
+    else if (k === 'shift' && G.stam >= 14 && G.p.grounded && !G.p.gliding) { G.p.dashT = 0.24; G.p.invuln = 0.34; G.stam -= 14; addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex); burst(G.p.x, G.p.y + 0.9, G.p.z, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex, 12, 5.5); SFX.play('dash'); }
     else if (k === 'e') { eHold.active = true; eHold.t = 0; }
     else if (k === 'q') useSkillQ();
     else if (k === '1' || k === '2' || k === '3' || k === '4') switchHero(+k - 1);
