@@ -12,6 +12,7 @@ export function createUI(api) {
   const $panel = $('#panel'), $dlg = $('#dialog');
   let curPanel = null, charTab = 'stats', bagTab = 'items', curHeroId = 'traveler';
   let wishTab = 'char1', histPage = 0, revealTimer = null;
+  let lastMiniAt = 0, lastTrackerHtml = '', lastAccTxt = '', lastCoordTxt = '', lastHeroName = '';
 
   function toast(html, cls = '') {
     const t = el('div', 'toast ' + cls, html);
@@ -53,7 +54,8 @@ export function createUI(api) {
     $('#val-mora').textContent = G.mora;
     $('#val-orbs').textContent = `${G.orbsTaken}/${getWorld().windOrbs.length}`;
     const shTxt = G.shieldHp > 0 ? ` · 🛡${Math.ceil(G.shieldHp)}` : '';
-    $('#hero-name').textContent = `Cấp ${ah.lvl} · ${def.name} (${elD.name})${shTxt}`;
+    const hNameTxt = `Cấp ${ah.lvl} · ${def.name} (${elD.name})${shTxt}`;
+    if (hNameTxt !== lastHeroName) { lastHeroName = hNameTxt; $('#hero-name').textContent = hNameTxt; }
     $('#hero-hp').style.width = `${clamp(ah.hp / ah.maxHp, 0, 1) * 100}%`;
     $('#hero-sh').style.width = `${clamp(G.shieldHp / ah.maxHp, 0, 1) * 100}%`;
     $('#hero-hp-txt').textContent = `${Math.ceil(ah.hp)} / ${Math.ceil(ah.maxHp)}`;
@@ -91,22 +93,27 @@ export function createUI(api) {
     } else bb.classList.add('hidden');
 
     const act = getActiveStoryAct(G.story);
+    let trHtml = '';
     if (act) {
       const distM = Math.round(Math.hypot(G.p.x - act.target.x, G.p.z - act.target.z));
-      $('#tracker').innerHTML = `<div class="tq">📖 ${act.chapter}: ${act.title}</div><div>${act.objective}</div><div style="color:#8cf7e0;font-weight:700;margin-top:2px">📍 ${act.target.label} · cách ${distM}m</div>`;
+      trHtml = `<div class="tq">📖 ${act.chapter}: ${act.title}</div><div>${act.objective}</div><div style="color:#8cf7e0;font-weight:700;margin-top:2px">📍 ${act.target.label} · cách ${distM}m</div>`;
     } else {
       const q = QUESTS.find((qq) => !G.qDone[qq.id]);
-      if (q) $('#tracker').innerHTML = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
-      else $('#tracker').innerHTML = `<div class="tq ok">🏆 Đã hoàn thành toàn bộ 6 Chương Cốt Truyện!</div><div>Khám phá vô tận &amp; Co-Op cùng bạn bè (F2).</div>`;
+      if (q) trHtml = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
+      else trHtml = `<div class="tq ok">🏆 Đã hoàn thành toàn bộ 6 Chương Cốt Truyện!</div><div>Khám phá vô tận &amp; Co-Op cùng bạn bè (F2).</div>`;
     }
+    if (trHtml !== lastTrackerHtml) { lastTrackerHtml = trHtml; $('#tracker').innerHTML = trHtml; }
     const ac = $('#account-chip');
     if (ac && CLOUD.profile) {
       const st = CLOUD.saving ? '☁ Đang lưu…' : '☁ Đã lưu Cloud';
       const role = CLOUD.isGuest ? `Khách tại ${CLOUD.activeWorld?.world_name || 'Thế Giới bạn'}` : `UID ${CLOUD.profile.world_uid} · Mã ${CLOUD.profile.invite_code}`;
-      ac.textContent = `${role} · ${st}`;
+      const acTxt = `${role} · ${st}`;
+      if (acTxt !== lastAccTxt) { lastAccTxt = acTxt; ac.textContent = acTxt; }
     }
     const cs = api.getChunkStats ? api.getChunkStats() : { totalLoaded: 25 };
-    const cc = $('#coord-chip'); if (cc) cc.textContent = `${Math.round(G.p.x)}m, ${Math.round(G.p.z)}m · ${cs.totalLoaded} chunk`;
+    const cc = $('#coord-chip');
+    const ccTxt = `${Math.round(G.p.x)}m, ${Math.round(G.p.z)}m · ${cs.totalLoaded} chunk`;
+    if (cc && ccTxt !== lastCoordTxt) { lastCoordTxt = ccTxt; cc.textContent = ccTxt; }
     const cmb = $('#combo-chip');
     if (cmb) {
       if (G.combo >= 2 && G.comboT > 0) {
@@ -123,6 +130,9 @@ export function createUI(api) {
   }
 
   function drawMinimap(camYaw) {
+    const now = performance.now();
+    if (now - lastMiniAt < 100) { $('#mini-arrow').style.transform = `translate(-50%,-60%) rotate(${-G.p.yaw + Math.PI}rad)`; return; }
+    lastMiniAt = now;
     const wld = getWorld(); if (!wld) return;
     const cv = $('#mini'), g = cv.getContext('2d'), w = cv.width, h = cv.height;
     g.clearRect(0, 0, w, h);
@@ -613,10 +623,12 @@ export function createUI(api) {
         <button class="big" id="p-coop" style="padding:10px 14px;font-size:13px;background:#d8fff2">🌍 Thế Giới &amp; Co-Op</button>
       </div>
       <div class="opt"><span>Thời gian trong game</span><select id="p-time" class="opt-sel"><option value="day" ${G.clockMode === 'day' ? 'selected' : ''}>Ban ngày (10:00)</option><option value="sunset" ${G.clockMode === 'sunset' ? 'selected' : ''}>Hoàng hôn (17:30)</option><option value="night" ${G.clockMode === 'night' ? 'selected' : ''}>Đêm đầy sao (22:00)</option><option value="auto" ${G.clockMode === 'auto' ? 'selected' : ''}>Tự động</option></select></div>
-      <div class="opt"><span>Chất lượng đồ họa</span><select id="p-q" class="opt-sel"><option value="ultra" ${G.quality === 'ultra' ? 'selected' : ''}>Siêu nét</option><option value="high" ${G.quality === 'high' ? 'selected' : ''}>Cao</option><option value="med" ${G.quality === 'med' ? 'selected' : ''}>Cân bằng</option><option value="low" ${G.quality === 'low' ? 'selected' : ''}>Nhẹ</option></select></div>
+      <div class="opt"><span>Chất lượng đồ họa</span><select id="p-q" class="opt-sel"><option value="ultra" ${G.quality === 'ultra' ? 'selected' : ''}>Siêu nét (22k cỏ)</option><option value="high" ${G.quality === 'high' ? 'selected' : ''}>Cao (12k cỏ · Mượt)</option><option value="med" ${G.quality === 'med' ? 'selected' : ''}>Cân bằng (6k cỏ)</option><option value="smooth" ${G.quality === 'smooth' ? 'selected' : ''}>⚡ Siêu Mượt (Auto 60 FPS)</option><option value="low" ${G.quality === 'low' ? 'selected' : ''}>Nhẹ tối đa (Máy yếu)</option></select></div>
+      <div class="opt"><span>Độ phân giải động (DRS tự chống tụt FPS)</span><input type="checkbox" id="p-drs" ${G.drs ? 'checked' : ''}></div>
+      <div class="opt"><span>Hiệu ứng hậu kỳ Bloom &amp; ánh sáng</span><input type="checkbox" id="p-bloom" ${G.bloomOn ? 'checked' : ''}></div>
       <div class="opt"><span>Tạo hình nhân vật</span><select id="p-avatar" class="opt-sel"><option value="glb" ${(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Anime 3D VRM (Pixiv)</option><option value="anime" ${!(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Anime chibi (code thuần)</option></select></div>
       <div class="opt"><span>Nạp model 3D (.vrm / .glb) tùy chọn</span><label class="btn-gold" style="padding:5px 12px;cursor:pointer">Chọn file<input type="file" id="p-glb" accept=".vrm,.glb,.gltf" style="display:none"></label></div>
-      <div class="opt"><span>Hiển thị FPS</span><input type="checkbox" id="p-fps" ${G.showFps ? 'checked' : ''}></div>
+      <div class="opt"><span>Hiển thị FPS &amp; Draw Calls</span><input type="checkbox" id="p-fps" ${G.showFps ? 'checked' : ''}></div>
       <button class="big" id="p-logout" style="background:rgba(210,56,66,.22);color:#ffccd0;border-color:#ff727c;padding:9px 14px;font-size:13px">Đăng xuất / Đổi tài khoản</button>
       <div class="help">${helpHtml()}</div></div></div>`;
     $('#p-save').onclick = async () => { await saveGame(true); toast('Đã sao lưu toàn bộ tiến trình lên Đám Mây!', 'gold'); };
@@ -624,6 +636,8 @@ export function createUI(api) {
     $('#p-logout').onclick = () => { closePanel(); api.logout?.(); };
     $('#p-time').onchange = (e) => setClock(e.target.value);
     $('#p-q').onchange = (e) => { G.quality = e.target.value; applyQuality(); saveGame(); };
+    $('#p-drs').onchange = (e) => { G.drs = e.target.checked; applyQuality(); };
+    $('#p-bloom').onchange = (e) => { G.bloomOn = e.target.checked; applyQuality(); };
     $('#p-avatar').onchange = (e) => { api.setAvatarMode?.(e.target.value === 'glb'); toast(`Đã chuyển sang: ${e.target.value === 'glb' ? 'Anime 3D VRM' : 'Anime chibi'}`, 'good'); };
     $('#p-glb').onchange = (e) => { const f = e.target.files?.[0]; if (f && api.loadCustomGlb) { api.loadCustomGlb(f); toast(`Đang nạp avatar: <b>${f.name}</b>…`, 'gold'); } };
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
