@@ -24,7 +24,7 @@ export const ZONES = [
 export const HERO_DEFS = [
   {
     id: 'traveler', name: 'Lữ Khách', title: 'Người Du Hành Gió', star: 5, el: 'anemo', wType: 'sword', starter: true,
-    baseHp: 1120, baseAtk: 132, baseDef: 72, hair: 0xf3dfad, outfit: 0xeef1f7, accent: 0x48cfa8, cape: 0x35b89a,
+    baseHp: 1120, baseAtk: 132, baseDef: 72, hair: 0xf4cc64, outfit: 0xeef2f7, accent: 0x35c4a2, cape: 0x2aa88c,
     combo: [1.0, 1.08, 1.32, 1.65], chargedName: 'Liên Trảm Gió', plungeName: 'Phong Giáng',
     eTapName: 'Kiếm Gió', eHoldName: 'Bão Tụ Lực', eCd: 5.0, eHoldCd: 7.5, eParticles: 3,
     eDesc: 'Nhấn: chém bão Gió đẩy lùi. Giữ: tụ lốc xoáy hút quái liên tục rồi phát nổ Khuếch Tán!',
