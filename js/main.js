@@ -25,16 +25,23 @@ import {
 import { CAM, camKick, updateCamFx, applyCamPost, camTimeScale, skillCam } from './camfx.js';
 import { resolveElementalReaction } from './combat.js';
 import { createUI } from './ui.js';
+import {
+  CLOUD, loadMyAccountBundle, registerAccount, loginAccount, logoutAccount,
+  scheduleCloudSave, flushCloudSave, updateMyWorldSettings, findPlayerForInvite,
+  sendWorldInvite, fetchPendingInvites, respondWorldInvite, lookupWorldByCodeOrUid,
+} from './cloud.js';
+import { createCoopEngine } from './coop.js';
+import { STORY_ACTS, SIDE_STORIES, defaultStoryState, getActiveStoryAct } from './story.js';
 
 const getHeroDef = (id) => HERO_DEFS.find((d) => d.id === id) || HERO_DEFS[0];
 
 const G = {
   state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', showFps: false,
-  ar: 1, arXp: 0, primo: 3200, mora: 4500, orbsTaken: 0,
+  ar: 1, arXp: 0, primo: 0, mora: 0, orbsTaken: 0,
   wish: defaultWishState(),
   maxStam: 100, stam: 100, atkBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
-  roster: [], party: [], activeIdx: 0, weapons: [], bag: { sweet_flower: 4, mint: 3, sunset_fruit: 2, roast_fowl: 2 },
-  qDone: {}, flags: {}, boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
+  roster: [], party: [], activeIdx: 0, weapons: [], bag: {},
+  qDone: {}, flags: {}, story: defaultStoryState(), boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
   energyOrbs: [], burstFields: [], dendroCores: [], shards: [],
   combo: 0, comboT: 0, hitStop: 0, lockTarget: null, mouseLocked: false,
   p: {
@@ -44,8 +51,8 @@ const G = {
   interact: null, shake: 0, zoneId: -1,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer;
-let footDustT = 0, activeLey = null;
+let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer, coop;
+let footDustT = 0, activeLey = null, storyPlaying = false, autoSaveT = 0, pendingInviteRow = null;
 const sunProjVec = new THREE.Vector3();
 const heroMeshMap = new Map();
 let npcMeshes = [];
@@ -92,18 +99,20 @@ function rebuildHeroMeshes() {
 function activeMesh() { return ensureHeroMesh(G.party[G.activeIdx].id); }
 
 function initParty() {
-  G.weapons = [
-    { ...WEAPON_POOL.find((w) => w.id === 'w_iron_3') },
-    { ...WEAPON_POOL.find((w) => w.id === 'w_old_clay_3') },
-    { ...WEAPON_POOL.find((w) => w.id === 'w_hunter_3') },
-    { ...WEAPON_POOL.find((w) => w.id === 'w_app_3') },
-  ];
-  G.roster = HERO_DEFS.filter((d) => d.starter).map((d, i) => ({
+  // Khởi đầu từ HAI BÀN TAY TRẮNG: 0 Mora, 0 Nguyên Thạch, 0 vật phẩm, 0 vũ khí dự trữ — chỉ có Lữ Khách + Kiếm Cùn!
+  G.weapons = [];
+  G.bag = {};
+  G.primo = 0; G.mora = 0; G.ar = 1; G.arXp = 0; G.orbsTaken = 0; G.maxStam = 100; G.stam = 100; G.kills = 0;
+  G.qDone = {}; G.flags = {}; G.wish = defaultWishState(); G.story = defaultStoryState();
+  const dull = { ...WEAPON_POOL.find((w) => w.id === 'w_dull_1') };
+  const d = getHeroDef('traveler');
+  G.roster = [{
     id: d.id, lvl: 1, hp: d.baseHp, maxHp: d.baseHp, atk: d.baseAtk, def: d.baseDef, crit: 0.12,
-    energy: d.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: G.weapons[i], arts: {},
-  }));
+    energy: d.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: dull, arts: {},
+  }];
   G.roster.forEach(recalcHero);
   G.party = [...G.roster];
+  G.activeIdx = 0;
   heroMeshMap.forEach((m) => scene.remove(m.root)); heroMeshMap.clear();
   G.party.forEach((h) => ensureHeroMesh(h.id));
   activeMesh().root.visible = true;
@@ -154,6 +163,113 @@ function checkQuests() {
       SFX.play('chest'); addArXp(q.ar); saveGame();
     }
   });
+  checkStoryProgress();
+}
+
+/* ----- Hệ Thống Tiến Trình Cốt Truyện 6 Chương Kịch Tính & Tuyển Đồng Đội ----- */
+function recruitStoryHero(heroId) {
+  if (!heroId || G.roster.some((h) => h.id === heroId)) return;
+  const def = getHeroDef(heroId);
+  const wDef = WEAPON_POOL.find((w) => w.star === 3 && w.type === def.wType) || WEAPON_POOL[0];
+  const h = {
+    id: def.id, lvl: 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef, crit: 0.12,
+    energy: def.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: { ...wDef }, arts: {},
+  };
+  recalcHero(h); h.hp = h.maxHp;
+  G.roster.push(h);
+  if (G.party.length < 4) G.party.push(h);
+  ensureHeroMesh(h.id);
+  UI.buildPartyBar();
+  UI.toast(`🌟 <b>${def.name} (${def.star}★)</b> đã gia nhập đội hình của bạn!`, 'gold');
+  SFX.play('wish5');
+}
+
+function applyStoryRewards(rw) {
+  if (!rw) return;
+  if (rw.mora) G.mora += rw.mora;
+  if (rw.primo) G.primo += rw.primo;
+  if (rw.items) Object.entries(rw.items).forEach(([k, n]) => { G.bag[k] = (G.bag[k] || 0) + n; });
+  if (rw.weaponId) {
+    const wd = WEAPON_POOL.find((w) => w.id === rw.weaponId);
+    if (wd) { G.weapons.push({ ...wd }); UI.toast(`Nhận vũ khí cốt truyện: <b>${wd.name} (${wd.star}★)</b>!`, 'gold'); }
+  }
+  if (rw.recruitHero) recruitStoryHero(rw.recruitHero);
+  if (rw.title) G.story.title = rw.title;
+  if (rw.arXp) addArXp(rw.arXp);
+}
+
+function triggerActIntro(act) {
+  if (!act || storyPlaying) return;
+  if (!G.story.seen) G.story.seen = [];
+  const key = `intro_${act.act}`;
+  if (G.story.seen.includes(key)) return;
+  G.story.seen.push(key);
+  if (act.mood && G.clockMode === 'day' && act.mood !== 'void') G.clockMode = act.mood;
+  storyPlaying = true;
+  UI.playStoryScene(
+    `${act.chapter} · ${act.title}`,
+    act.introLines,
+    () => {
+      storyPlaying = false;
+      UI.toast(`📖 <b>${act.chapter}: ${act.title}</b> — ${act.objective}`, 'gold');
+      saveGame(true);
+    },
+    (choiceKey, choice) => {
+      if (!G.story.choices) G.story.choices = {};
+      if (choiceKey) G.story.choices[choiceKey] = choice.id;
+      if (choice.title) { G.story.title = choice.title; UI.toast(`Nhận danh hiệu mới: <b>${choice.title}</b>!`, 'gold'); }
+      saveGame();
+    }
+  );
+}
+
+function checkStoryProgress() {
+  if (!G.story) G.story = defaultStoryState();
+  // Kiểm tra 2 truyền thuyết phụ
+  SIDE_STORIES.forEach((ss) => {
+    if (G.story.sideDone?.[ss.id]) return;
+    if (ss.checkDone(G, world)) {
+      if (!G.story.sideDone) G.story.sideDone = {};
+      G.story.sideDone[ss.id] = true;
+      applyStoryRewards(ss.rewards);
+      UI.toast(`📜 Hoàn thành Truyền Thuyết Phụ: <b>${ss.name}</b> (+${ss.rewards.primo}★, +${ss.rewards.mora} Mora)!`, 'gold');
+      SFX.play('chest'); saveGame(true);
+    }
+  });
+  if (storyPlaying) return;
+  const act = getActiveStoryAct(G.story);
+  if (!act) return;
+  if (act.checkDone(G, world)) {
+    storyPlaying = true;
+    const prevAct = act;
+    G.story.act = prevAct.act + 1;
+    if (prevAct.ambush) {
+      prevAct.ambush.types.forEach((tp, idx) => {
+        spawnEnemyInstance(tp, prevAct.ambush.x + idx * 3, prevAct.ambush.z + idx * 2);
+      });
+    }
+    UI.playStoryScene(
+      `HOÀN THÀNH ${prevAct.chapter} · ${prevAct.title}`,
+      prevAct.completeLines,
+      () => {
+        storyPlaying = false;
+        applyStoryRewards(prevAct.rewards);
+        const rwTxt = [];
+        if (prevAct.rewards?.primo) rwTxt.push(`+${prevAct.rewards.primo}★`);
+        if (prevAct.rewards?.mora) rwTxt.push(`+${prevAct.rewards.mora} Mora`);
+        UI.toast(`📖 Hoàn thành <b>${prevAct.title}</b> (${rwTxt.join(' · ')})!`, 'gold');
+        SFX.play('chest');
+        saveGame(true);
+        const nextAct = getActiveStoryAct(G.story);
+        if (nextAct) setTimeout(() => triggerActIntro(nextAct), 900);
+      },
+      (choiceKey, choice) => {
+        if (!G.story.choices) G.story.choices = {};
+        if (choiceKey) G.story.choices[choiceKey] = choice.id;
+        if (choice.title) { G.story.title = choice.title; UI.toast(`Nhận danh hiệu: <b>${choice.title}</b>!`, 'gold'); }
+      }
+    );
+  }
 }
 
 function switchHero(idx) {
@@ -172,7 +288,7 @@ function swapPartySlot(slotIdx, heroId) {
   if (oldIdx >= 0) {
     const tmp = G.party[slotIdx]; G.party[slotIdx] = h; G.party[oldIdx] = tmp;
   } else {
-    heroMeshMap.get(G.party[slotIdx].id)?.root && (heroMeshMap.get(G.party[slotIdx].id).root.visible = false);
+    if (G.party[slotIdx]) heroMeshMap.get(G.party[slotIdx].id)?.root && (heroMeshMap.get(G.party[slotIdx].id).root.visible = false);
     G.party[slotIdx] = h;
   }
   heroMeshMap.forEach((m) => (m.root.visible = false));
@@ -678,6 +794,7 @@ function useSkillE(isHold = false) {
   spawnEnergyParticles(px + fx * 2, py + 1.0, pz + fz * 2, def.el, def.eParticles || 3);
   skillCam('e', def.id, elH, isHold);
   castLight('strike', elH, isHold ? 14 : 9, px + fx * 2.5, py + 2.6, pz + fz * 2.5, 32);
+  coop?.broadcastSkill('e', def.id, px, py, pz, yaw, isHold);
 
   if (def.id === 'traveler') {
     G.p.spin = isHold ? 0.85 : 0.45;
@@ -793,6 +910,7 @@ function useSkillQ() {
   const gh = (x, z) => getHeight(x, z);
   const qDmg = ah.atk * talMult(ah, 'q');
   castLight('strike', elH, 24, px + fx * 2, py + 4, pz + fz * 2, 52);
+  coop?.broadcastSkill('q', def.id, px, py, pz, yaw, false);
   SFX.play(def.el === 'geo' || def.el === 'dendro' || def.el === 'hydro' ? 'anemo' : def.el); SFX.play('react');
   UI.showReaction(def.qName.toUpperCase(), ELEMENTS[def.el].color);
   addMagicWave(px, py, pz, 11.5, 0.95, elH);
@@ -883,53 +1001,235 @@ function openChest(ch) {
     recalcHero(G.party[G.activeIdx]);
     UI.toast(`Mở rương! +${primo}★, +${mora} Mora & Thánh Di Vật ${star}★!`, 'gold');
   } else UI.toast(`Mở rương! +${primo}★ & +${mora} Mora`, 'gold');
-  burst(ch.x, ch.y + 1, ch.z, 0xffdf7a, 24, 6); SFX.play('chest'); saveGame();
+  burst(ch.x, ch.y + 1, ch.z, 0xffdf7a, 24, 6); SFX.play('chest'); checkQuests(); saveGame(true);
 }
-function gatherItem(gn) { gn.taken = true; gn.respawn = 60; gn.mesh.visible = false; G.bag[gn.id] = (G.bag[gn.id] || 0) + 1; UI.toast(`Thu thập <b>${ITEMS[gn.id].name}</b>`, 'good'); SFX.play('ui'); }
+function gatherItem(gn) { gn.taken = true; gn.respawn = 60; gn.mesh.visible = false; G.bag[gn.id] = (G.bag[gn.id] || 0) + 1; UI.toast(`Thu thập <b>${ITEMS[gn.id].name}</b>`, 'good'); SFX.play('ui'); saveGame(); }
 function talkNpc(n) {
   if (n.id === 'chef') UI.dialog('Đầu Bếp Lynn', 'Gió thổi thơm hương Gà Nướng Hoa Ngọt! Ngươi muốn nấu món nào?', [{ label: 'Mở Nồi Nấu Ăn', fn: () => { UI.closeDialog(); UI.openPanel('cook'); } }, { label: 'Tạm biệt' }]);
   else UI.dialog('Học Giả Aria', 'Khám phá Thành Phong Lĩnh, thu thập Phong Thần Đồng nâng Thể Lực, quay Cầu Nguyện F3 chiêu mộ Hải Lam & Nham Quân nhé!', [{ label: 'Mở Bản Đồ', fn: () => { UI.closeDialog(); UI.openPanel('map'); } }, { label: 'Cầu Nguyện (F3)', fn: () => { UI.closeDialog(); UI.openPanel('wish'); } }, { label: 'Tạm biệt' }]);
 }
 
-/* ----- Save / Load (v2 with full wish & roster state) ----- */
-function saveGame() {
-  try {
-    localStorage.setItem('aetheria_save_v2', JSON.stringify({
-      ar: G.ar, arXp: G.arXp, primo: G.primo, mora: G.mora, orbsTaken: G.orbsTaken, maxStam: G.maxStam,
-      wish: G.wish, kills: G.kills, bag: G.bag, qDone: G.qDone, flags: G.flags,
-      px: G.p.x, pz: G.p.z, wps: world.waypoints.map((w) => w.unlocked),
-      orbs: world.windOrbs.map((o) => o.taken), chests: world.chests.map((c) => c.open),
-      roster: G.roster.map((h) => ({ id: h.id, lvl: h.lvl, constel: h.constel, talents: h.talents, arts: h.arts, wId: h.weapon.id })),
-      partyIds: G.party.map((h) => h.id), weapons: G.weapons,
-    }));
-  } catch { /* ignore */ }
+/* ----- Lưu & Tải Tiến Trình Cloud Theo Tài Khoản + Thế Giới Riêng ----- */
+function buildSaveSnapshot() {
+  return {
+    v: 3,
+    ar: G.ar, arXp: G.arXp, primo: G.primo, mora: G.mora, orbsTaken: G.orbsTaken, maxStam: G.maxStam,
+    wish: G.wish, kills: G.kills, bag: G.bag, qDone: G.qDone, flags: G.flags, story: G.story,
+    px: G.p.x, pz: G.p.z,
+    wps: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.wps || world.waypoints.map((w) => w.unlocked)) : world.waypoints.map((w) => w.unlocked),
+    orbs: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.orbs || []) : world.windOrbs.map((o) => o.taken),
+    chests: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.chests || []) : world.chests.map((c) => c.open),
+    seelies: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.seelies || []) : (world.seelies || []).map((s) => s.done),
+    roster: G.roster.map((h) => ({ id: h.id, lvl: h.lvl, constel: h.constel, talents: h.talents, arts: h.arts, wId: h.weapon.id })),
+    partyIds: G.party.map((h) => h.id),
+    weapons: G.weapons,
+  };
 }
-const hasSave = () => { try { return !!localStorage.getItem('aetheria_save_v2'); } catch { return false; } };
-function loadGame() {
-  try {
-    const d = JSON.parse(localStorage.getItem('aetheria_save_v2')); if (!d) return false;
-    Object.assign(G, { ar: d.ar || 1, arXp: d.arXp || 0, primo: d.primo ?? 3200, mora: d.mora ?? 4500, orbsTaken: d.orbsTaken || 0, maxStam: d.maxStam || 100, kills: d.kills || 0, bag: d.bag || G.bag, qDone: d.qDone || {}, flags: d.flags || {} });
-    if (d.wish) G.wish = Object.assign(defaultWishState(), d.wish);
-    if (d.weapons?.length) G.weapons = d.weapons;
-    if (d.roster?.length) {
+
+function buildWorldStateSnapshot() {
+  return {
+    wps: world.waypoints.map((w) => w.unlocked),
+    orbs: world.windOrbs.map((o) => o.taken),
+    chests: world.chests.map((c) => c.open),
+    seelies: (world.seelies || []).map((s) => s.done),
+    bossDead: !!G.flags.bossDead,
+  };
+}
+
+function applyWorldStateToScene(ws) {
+  const wps = ws?.wps || [false, false, false, false, false, false];
+  world.waypoints.forEach((wp, i) => {
+    const u = i === 0 ? true : !!wps[i];
+    wp.unlocked = u;
+    wp.crystal.material.color.setHex(u ? 0x62e8ff : 0xff5e66);
+    wp.ring.material.color.setHex(u ? 0x9cf7ff : 0xff8a8a);
+  });
+  const orbs = ws?.orbs || [];
+  world.windOrbs.forEach((o, i) => { o.taken = !!orbs[i]; o.mesh.visible = !o.taken; });
+  const chests = ws?.chests || [];
+  world.chests.forEach((c, i) => {
+    const op = !!chests[i];
+    c.open = op; c.openAnim = op ? 1 : 0;
+    c.lidPivot.rotation.x = op ? -1.45 : 0;
+    if (op) { c.sealed = false; if (c.seal) c.seal.visible = false; }
+  });
+  const seelies = ws?.seelies || [];
+  (world.seelies || []).forEach((s, i) => {
+    const dn = !!seelies[i];
+    s.done = dn; s.guiding = false;
+    s.mesh.visible = !dn; s.flame.visible = dn;
+  });
+}
+
+function saveGame(immediate = false) {
+  if (!CLOUD.user || !CLOUD.profile) return;
+  const snap = buildSaveSnapshot();
+  const ws = CLOUD.isGuest ? null : buildWorldStateSnapshot();
+  const meta = {
+    ar: G.ar,
+    avatarHero: G.party[G.activeIdx]?.id || 'traveler',
+    storyTitle: G.story?.title || 'Kẻ Ngoại Lai',
+  };
+  return scheduleCloudSave(snap, ws, meta, immediate);
+}
+
+function applyAccountData(bundle) {
+  initParty();
+  const d = bundle?.saveData;
+  const prof = bundle?.profile;
+  const mw = bundle?.world;
+  if (d && typeof d === 'object') {
+    G.ar = d.ar || 1; G.arXp = d.arXp || 0;
+    G.primo = d.primo ?? 0; G.mora = d.mora ?? 0;
+    G.orbsTaken = d.orbsTaken || 0; G.maxStam = d.maxStam || 100; G.stam = G.maxStam;
+    G.kills = d.kills || 0;
+    G.bag = d.bag && typeof d.bag === 'object' ? { ...d.bag } : {};
+    G.qDone = d.qDone || {}; G.flags = d.flags || {};
+    G.wish = Object.assign(defaultWishState(), d.wish || {});
+    G.story = Object.assign(defaultStoryState(prof?.display_name || 'Lữ Khách'), d.story || {});
+    G.weapons = Array.isArray(d.weapons) ? d.weapons.map((w) => ({ ...w })) : [];
+    if (Array.isArray(d.roster) && d.roster.length) {
       G.roster = d.roster.map((sr) => {
         const def = getHeroDef(sr.id);
-        const wp = G.weapons.find((w) => w.id === sr.wId) || WEAPON_POOL.find((w) => w.star === 3 && w.type === def.wType);
-        const h = { id: sr.id, lvl: sr.lvl || 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef, crit: 0.12, energy: def.qCost, eCd: 0, qCd: 0, constel: sr.constel || 0, talents: sr.talents || { na: 1, e: 1, q: 1 }, weapon: wp, arts: sr.arts || {} };
+        const wp = G.weapons.find((w) => w.id === sr.wId)
+          || WEAPON_POOL.find((w) => w.id === sr.wId)
+          || WEAPON_POOL.find((w) => w.id === 'w_dull_1')
+          || WEAPON_POOL.find((w) => w.type === def.wType);
+        const h = {
+          id: sr.id, lvl: sr.lvl || 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef,
+          crit: 0.12, energy: def.qCost, eCd: 0, qCd: 0, constel: sr.constel || 0,
+          talents: sr.talents || { na: 1, e: 1, q: 1 }, weapon: { ...wp }, arts: sr.arts || {},
+        };
         recalcHero(h); h.hp = h.maxHp; return h;
       });
     }
-    if (d.partyIds?.length === 4) G.party = d.partyIds.map((id) => G.roster.find((h) => h.id === id)).filter(Boolean);
-    if (G.party.length < 4) G.party = G.roster.slice(0, 4);
-    heroMeshMap.forEach((m) => (m.root.visible = false));
-    G.activeIdx = 0; activeMesh().root.visible = true;
-    d.wps?.forEach((u, i) => { if (world.waypoints[i]) { world.waypoints[i].unlocked = !!u; world.waypoints[i].crystal.material.color.setHex(u ? 0x62e8ff : 0xff5e66); } });
-    d.orbs?.forEach((t, i) => { if (world.windOrbs[i] && t) { world.windOrbs[i].taken = true; world.windOrbs[i].mesh.visible = false; } });
-    d.chests?.forEach((o, i) => { if (world.chests[i] && o) { world.chests[i].open = true; world.chests[i].sealed = false; world.chests[i].lidPivot.rotation.x = -1.45; if (world.chests[i].seal) world.chests[i].seal.visible = false; } });
+    const pIds = Array.isArray(d.partyIds) && d.partyIds.length ? d.partyIds : G.roster.slice(0, 4).map((h) => h.id);
+    G.party = pIds.map((id) => G.roster.find((h) => h.id === id)).filter(Boolean);
+    if (!G.party.length) G.party = G.roster.slice(0, 1);
+    G.activeIdx = 0;
+    heroMeshMap.forEach((m) => scene.remove(m.root)); heroMeshMap.clear();
+    G.party.forEach((h) => ensureHeroMesh(h.id));
+    activeMesh().root.visible = true;
     G.p.x = d.px ?? 0; G.p.z = d.pz ?? 44; G.p.y = getWalkHeight(G.p.x, G.p.z);
-    revealArea(world, G.p.x, G.p.z, 72);
-    return true;
-  } catch { return false; }
+  } else {
+    G.story = defaultStoryState(prof?.display_name || 'Lữ Khách');
+    G.p.x = 0; G.p.z = 44; G.p.y = getWalkHeight(0, 44);
+  }
+  applyWorldStateToScene(mw?.world_state || d);
+  revealArea(world, G.p.x, G.p.z, 64);
+  if (prof && mw) {
+    const accEl = $('#title-acc');
+    if (accEl) {
+      accEl.classList.remove('hidden');
+      accEl.innerHTML = `👤 <b>${prof.display_name}</b> · ID: <b>${prof.game_id}</b> · UID: <b>${prof.world_uid}</b> · Mã Thế Giới: <b style="color:#7ef7cc">${mw.invite_code}</b>`;
+    }
+  }
+  coop?.startInviteListener(showIncomingInvite);
+}
+
+function showIncomingInvite(inv) {
+  if (!inv || inv.status !== 'pending') return;
+  pendingInviteRow = inv;
+  const pop = $('#invite-popup'), txt = $('#inv-pop-txt');
+  if (!pop || !txt) return;
+  txt.innerHTML = `🌍 <b>${inv.host_name}</b> mời bạn tham gia Thế Giới của họ! (Mã: <b>${inv.invite_code}</b>)`;
+  pop.classList.remove('hidden');
+  SFX.play('orb');
+}
+
+function updateCoopBanner() {
+  const b = $('#coop-banner'), txt = $('#coop-banner-txt'), btn = $('#btn-leave-world'), chat = $('#coop-chat');
+  const members = coop ? coop.getMembers() : [];
+  if (!b) return;
+  if (CLOUD.isGuest && CLOUD.activeWorld) {
+    b.classList.remove('hidden'); btn.classList.remove('hidden');
+    txt.textContent = `🌍 Đang ở ${CLOUD.activeWorld.world_name} · ${members.length} người online`;
+    chat?.classList.remove('hidden');
+  } else if (members.length > 1) {
+    b.classList.remove('hidden'); btn.classList.add('hidden');
+    txt.textContent = `🌍 Thế Giới của bạn · ${members.length} người đang Co-Op!`;
+    chat?.classList.remove('hidden');
+  } else {
+    b.classList.add('hidden'); btn.classList.add('hidden');
+    chat?.classList.add('hidden');
+  }
+}
+
+async function joinFriendWorld(codeOrUid) {
+  await saveGame(true);
+  const { world: hostWorld, host } = await lookupWorldByCodeOrUid(codeOrUid);
+  if (hostWorld.owner_id === CLOUD.user?.id) {
+    await returnHomeWorld();
+    UI.toast('Đây là Thế Giới của chính bạn!', 'good');
+    return;
+  }
+  CLOUD.activeWorld = hostWorld;
+  CLOUD.isGuest = true;
+  applyWorldStateToScene(hostWorld.world_state);
+  G.p.x = 2; G.p.z = 38; G.p.y = getWalkHeight(2, 38);
+  await coop.joinChannel(hostWorld.invite_code, false);
+  updateCoopBanner();
+  UI.toast(`Đã vào <b>${hostWorld.world_name}</b> (Chủ: ${host?.display_name || 'Bạn bè'})!`, 'gold');
+  SFX.play('teleport');
+}
+
+async function returnHomeWorld() {
+  if (!CLOUD.myWorld) return;
+  CLOUD.activeWorld = CLOUD.myWorld;
+  CLOUD.isGuest = false;
+  applyWorldStateToScene(CLOUD.myWorld.world_state);
+  await coop.joinChannel(CLOUD.myWorld.invite_code, true);
+  updateCoopBanner();
+  UI.toast('Đã trở về <b>Thế Giới Riêng</b> của bạn!', 'good');
+  SFX.play('teleport');
+}
+
+async function handleLogout() {
+  await saveGame(true);
+  await coop?.leaveChannel();
+  coop?.stopInviteListener();
+  await logoutAccount();
+  unlockMouse();
+  G.state = 'auth';
+  $('#hud').classList.add('hidden');
+  $('#title').classList.add('hidden');
+  $('#coop-banner').classList.add('hidden');
+  $('#coop-chat').classList.add('hidden');
+  $('#auth-screen').classList.remove('hidden');
+  UI.toast('Đã đăng xuất khỏi tài khoản.', '');
+}
+
+async function enterMyWorld() {
+  if (!CLOUD.user || !CLOUD.profile) {
+    $('#auth-screen').classList.remove('hidden');
+    return;
+  }
+  SFX.init(); SFX.resume(); SFX.play('ui');
+  G.state = 'play';
+  $('#title').classList.add('hidden');
+  $('#auth-screen').classList.add('hidden');
+  $('#hud').classList.remove('hidden');
+  UI.buildPartyBar(); UI.showZone(getZone(G.p.x, G.p.z));
+  updateLockUI();
+  // Tham gia kênh Thế Giới riêng (hoặc link ?join=CODE nếu bạn bè gửi link!)
+  const joinParam = new URLSearchParams(location.search).get('join');
+  if (joinParam && CLOUD.myWorld && joinParam.toUpperCase() !== CLOUD.myWorld.invite_code.toUpperCase()) {
+    try { await joinFriendWorld(joinParam); }
+    catch (err) {
+      UI.toast(err.message, 'rare');
+      await coop.joinChannel(CLOUD.myWorld.invite_code, true);
+    }
+  } else if (CLOUD.myWorld) {
+    await coop.joinChannel(CLOUD.myWorld.invite_code, true);
+  }
+  updateCoopBanner();
+  // Mở cắt cảnh Cốt truyện Chương I ngay khi vào game lần đầu!
+  const act = getActiveStoryAct(G.story);
+  if (act && !(G.story.seen || []).includes(`intro_${act.act}`)) {
+    setTimeout(() => triggerActIntro(act), 420);
+  } else {
+    lockMouse();
+  }
 }
 
 function applyQuality() {
@@ -959,16 +1259,19 @@ const UI = createUI({
   },
   onPausePlay: unlockMouse,
   onResumePlay: () => { updateLockUI(); lockMouse(); },
-  unlockAllTrial: () => {
-    HERO_DEFS.forEach((d) => {
-      if (!G.roster.some((h) => h.id === d.id)) {
-        const wp = WEAPON_POOL.find((w) => w.star === 4 && w.type === d.wType) || WEAPON_POOL.find((w) => w.type === d.wType);
-        const h = { id: d.id, lvl: 1, hp: d.baseHp, maxHp: d.baseHp, atk: d.baseAtk, def: d.baseDef, crit: 0.16, energy: d.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: { ...wp }, arts: {} };
-        recalcHero(h); h.hp = h.maxHp; G.roster.push(h);
-      }
-    });
-    UI.toast('Đã mở khóa thử nghiệm <b>toàn bộ 8 Nhân Vật</b>! Chọn vào đội hình để trải nghiệm ngay!', 'gold');
-    SFX.play('wish5'); saveGame();
+  logout: handleLogout,
+  getCoopMembers: () => (coop ? coop.getMembers() : []),
+  updateWorldSettings: updateMyWorldSettings,
+  findPlayer: findPlayerForInvite,
+  invitePlayer: sendWorldInvite,
+  getPendingInvites: fetchPendingInvites,
+  respondInvite: respondWorldInvite,
+  joinFriendWorld,
+  returnHomeWorld,
+  kickCoopGuest: (uid) => coop?.kickGuest(uid),
+  replayStoryAct: (act) => {
+    if (!act) return;
+    UI.playStoryScene(`${act.chapter} · ${act.title}`, act.introLines, () => {});
   },
 });
 
@@ -1316,7 +1619,7 @@ function updateFX(dt, dtReal = dt) {
         G.primo += 60; G.mora += 500; addArXp(50);
         addColumn(s.gx, s.gy - 1.8, s.gz, 1.4, 11, s.col, 0xffffff, 1.1);
         burst(s.gx, s.gy, s.gz, s.col, 32, 8); SFX.play('chest');
-        UI.toast('Tiên Linh đã hồi quy! Nhận <b>+60★ Nguyên Thạch & +500 Mora</b>!', 'gold'); saveGame();
+        UI.toast('Tiên Linh đã hồi quy! Nhận <b>+60★ Nguyên Thạch & +500 Mora</b>!', 'gold'); checkStoryProgress(); saveGame(true);
       } else {
         const sp = 5.4 * dt; s.x += (dx / dG) * sp; s.y += (dy / dG) * sp; s.z += (dz / dG) * sp;
       }
@@ -1580,7 +1883,7 @@ function updateFX(dt, dtReal = dt) {
 }
 
 function updateCamera(dt) {
-  if (G.state === 'title') {
+  if (G.state === 'title' || G.state === 'auth') {
     const a = G.t * 0.08;
     camera.position.set(Math.sin(a) * 18 + 6, 17 + Math.sin(a * 0.6) * 1.8, 56 + Math.cos(a) * 8);
     camera.lookAt(-14, 6.5, -14); return;
@@ -1652,7 +1955,7 @@ function initThree() {
 function keyId(ev) {
   const c = ev.code;
   if (c === 'Space') return 'space'; if (c === 'ShiftLeft' || c === 'ShiftRight') return 'shift';
-  if (c === 'Escape') return 'escape'; if (c === 'F3') return 'f3';
+  if (c === 'Escape') return 'escape'; if (c === 'F2') return 'f2'; if (c === 'F3') return 'f3';
   if (c?.startsWith('Key')) return c.slice(3).toLowerCase();
   if (c?.startsWith('Digit')) return c.slice(5);
   return ev.key.toLowerCase();
@@ -1663,6 +1966,12 @@ function bindEvents() {
   document.addEventListener('pointerlockchange', updateLockUI);
   document.addEventListener('pointerlockerror', () => updateLockUI());
   addEventListener('keydown', (ev) => {
+    // Không chặn phím khi người chơi đang gõ trong ô nhập đăng nhập / tìm bạn bè / chat Co-Op!
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') {
+      if (ev.code === 'Escape') document.activeElement.blur();
+      return;
+    }
     // Ctrl Trái mở/khóa con trỏ chuột tâm màn hình!
     if (ev.code === 'ControlLeft' && !ev.repeat && !ev.shiftKey && !ev.altKey && !ev.metaKey && G.state === 'play') {
       ev.preventDefault();
@@ -1671,14 +1980,16 @@ function bindEvents() {
       return;
     }
     const k = keyId(ev);
-    if (['space', 'f3', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) ev.preventDefault();
+    if (['space', 'f2', 'f3', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) ev.preventDefault();
     if (ev.repeat) { keys[k] = true; return; }
     keys[k] = true; SFX.init(); SFX.resume();
     if (G.state === 'panel' || G.state === 'dialog') {
-      if (k === 'escape') { UI.closePanel(); UI.closeDialog(); }
-      else if (k === 'm') UI.togglePanel('map'); else if (k === 'c') UI.togglePanel('char');
-      else if (k === 'l') UI.togglePanel('party'); else if (k === 'b') UI.togglePanel('bag');
-      else if (k === 'j') UI.togglePanel('quest'); else if (k === 'f3') UI.togglePanel('wish');
+      if (k === 'escape' && $('#story-modal').classList.contains('hidden')) { UI.closePanel(); UI.closeDialog(); }
+      else if (G.state === 'panel') {
+        if (k === 'm') UI.togglePanel('map'); else if (k === 'c') UI.togglePanel('char');
+        else if (k === 'l') UI.togglePanel('party'); else if (k === 'b') UI.togglePanel('bag');
+        else if (k === 'j') UI.togglePanel('quest'); else if (k === 'f2') UI.togglePanel('coop'); else if (k === 'f3') UI.togglePanel('wish');
+      }
       return;
     }
     if (G.state !== 'play') return;
@@ -1691,7 +2002,7 @@ function bindEvents() {
     else if (k === 'f') { if (G.interact) G.interact.fn(); else normalAttack(); }
     else if (k === 'm') UI.openPanel('map'); else if (k === 'c') UI.openPanel('char');
     else if (k === 'l') UI.openPanel('party'); else if (k === 'b') UI.openPanel('bag');
-    else if (k === 'j') UI.openPanel('quest'); else if (k === 'f3') UI.openPanel('wish');
+    else if (k === 'j') UI.openPanel('quest'); else if (k === 'f2') UI.openPanel('coop'); else if (k === 'f3') UI.openPanel('wish');
     else if (k === 'escape') UI.openPanel('pause');
   });
   addEventListener('keyup', (ev) => {
@@ -1726,10 +2037,32 @@ function bindEvents() {
   cv.addEventListener('wheel', (ev) => { camDist = clamp(camDist + ev.deltaY * 0.015, 5.5, 26); }, { passive: true });
   cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  $('#btn-play').onclick = () => { SFX.init(); SFX.resume(); SFX.play('ui'); G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); UI.showZone(0); updateLockUI(); lockMouse(); UI.toast('Đã khóa chuột tâm · Bấm <b>Ctrl Trái</b> để mở chuột · Đi xa vô tận tự render chunk mới!', 'gold'); };
-  $('#btn-continue').onclick = () => { SFX.init(); SFX.resume(); if (loadGame()) { G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); updateLockUI(); lockMouse(); } };
+  $('#btn-play').onclick = enterMyWorld;
+  $('#btn-logout-title').onclick = handleLogout;
   $('#btn-help').onclick = () => UI.openPanel('help');
   $('#mini-wrap').onclick = () => UI.togglePanel('map');
+  $('#account-chip').onclick = () => UI.togglePanel('coop');
+  $('#btn-leave-world').onclick = returnHomeWorld;
+  $('#btn-inv-accept').onclick = async () => {
+    $('#invite-popup').classList.add('hidden');
+    if (!pendingInviteRow) return;
+    const inv = pendingInviteRow; pendingInviteRow = null;
+    try { await respondWorldInvite(inv.id, 'accepted'); await joinFriendWorld(inv.invite_code); }
+    catch (e) { UI.toast(e.message, 'rare'); }
+  };
+  $('#btn-inv-decline').onclick = async () => {
+    $('#invite-popup').classList.add('hidden');
+    if (!pendingInviteRow) return;
+    const inv = pendingInviteRow; pendingInviteRow = null;
+    try { await respondWorldInvite(inv.id, 'declined'); } catch { /* ignore */ }
+  };
+  $('#coop-chat-form').onsubmit = (ev) => {
+    ev.preventDefault();
+    const inp = $('#coop-chat-in');
+    if (inp.value.trim()) { coop?.sendChat(inp.value); inp.value = ''; }
+    inp.blur();
+  };
+  addEventListener('pagehide', () => { if (CLOUD.user) saveGame(true); });
   document.querySelectorAll('[data-panel]').forEach((b) => (b.onclick = () => UI.togglePanel(b.dataset.panel)));
   $('#btn-clock').onclick = () => { const modes = ['day', 'sunset', 'night', 'auto']; const next = modes[(modes.indexOf(G.clockMode) + 1) % modes.length]; setClock(next); UI.toast(`Thời gian: ${{ day: 'Ban ngày (10:00)', sunset: 'Hoàng hôn (17:30)', night: 'Ban đêm (22:00)', auto: 'Tự động' }[next]}`, 'good'); };
   $('#btn-mute').onclick = () => { SFX.init(); $('#btn-mute').innerHTML = `<svg class="ic sm"><use href="#i-${SFX.toggleMute() ? 'mute' : 'sound'}"/></svg>`; };
@@ -1757,7 +2090,12 @@ function frame(now) {
   dt *= camTimeScale(); updateCamFx(dt0);
   G.t += dt; fpsA += raw; fpsC++; fpsT += raw;
   if (fpsT >= 0.45 && G.showFps) { $('#fps').textContent = `${Math.round(fpsC / fpsA)} FPS`; fpsA = fpsC = fpsT = 0; }
-  if (G.state === 'play') { updatePlayer(dt); updateEnemies(dt); }
+  if (G.state === 'play') {
+    updatePlayer(dt); updateEnemies(dt);
+    autoSaveT += dt0;
+    if (autoSaveT >= 28 && CLOUD.user) { autoSaveT = 0; saveGame(); }
+  }
+  if (coop) coop.update(dt0, G.t);
   if (chunkStreamer) {
     const rad = G.quality === 'low' ? 2 : G.quality === 'ultra' ? 4 : 3;
     chunkStreamer.update(G.p.x, G.p.z, G.t, rad, { flags: G.flags, spawnOuterEnemy: (tp, ex, ez, ck) => spawnEnemyInstance(tp, ex, ez, ck), despawnChunkEnemies });
@@ -1769,15 +2107,147 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
+function initAuthUI() {
+  let isReg = false, regMode = 'gmail';
+  const tLogin = $('#atab-login'), tReg = $('#atab-reg'), rMode = $('#auth-reg-mode');
+  const mGmail = $('#amode-gmail'), mGid = $('#amode-gid');
+  const idLbl = $('#af-id-lbl'), idIn = $('#af-id'), nameWrap = $('#af-name-wrap'), nameIn = $('#af-name'), passIn = $('#af-pass');
+  const errEl = $('#auth-err'), subBtn = $('#af-submit'), noteEl = $('#auth-fresh-note');
+
+  const syncForm = () => {
+    tLogin.classList.toggle('on', !isReg); tReg.classList.toggle('on', isReg);
+    rMode.classList.toggle('hidden', !isReg);
+    nameWrap.classList.toggle('hidden', !isReg);
+    noteEl.classList.toggle('hidden', !isReg);
+    errEl.classList.add('hidden');
+    if (!isReg) {
+      idLbl.textContent = 'Gmail hoặc ID riêng của game';
+      idIn.type = 'text';
+      idIn.placeholder = 'ví dụ: tenban@gmail.com hoặc kiet_wind';
+      subBtn.textContent = 'Đăng nhập vào thế giới';
+    } else {
+      mGmail.classList.toggle('on', regMode === 'gmail');
+      mGid.classList.toggle('on', regMode === 'game_id');
+      if (regMode === 'gmail') {
+        idLbl.textContent = 'Địa chỉ Gmail của bạn (@gmail.com)';
+        idIn.type = 'email';
+        idIn.placeholder = 'ví dụ: tenban@gmail.com';
+      } else {
+        idLbl.textContent = 'Tạo ID riêng của game (3–24 ký tự không dấu)';
+        idIn.type = 'text';
+        idIn.placeholder = 'ví dụ: kiet_wind_01';
+      }
+      subBtn.textContent = 'Tạo tài khoản & Thế giới riêng';
+    }
+  };
+  tLogin.onclick = () => { isReg = false; syncForm(); };
+  tReg.onclick = () => { isReg = true; syncForm(); };
+  mGmail.onclick = () => { regMode = 'gmail'; syncForm(); };
+  mGid.onclick = () => { regMode = 'game_id'; syncForm(); };
+  syncForm();
+
+  $('#auth-form').onsubmit = async (ev) => {
+    ev.preventDefault();
+    errEl.classList.add('hidden');
+    subBtn.disabled = true;
+    const prevTxt = subBtn.textContent;
+    subBtn.textContent = isReg ? 'Đang khởi tạo Thế Giới riêng…' : 'Đang đăng nhập & tải tiến trình…';
+    try {
+      const bundle = isReg
+        ? await registerAccount({ mode: regMode, identifier: idIn.value, password: passIn.value, displayName: nameIn.value })
+        : await loginAccount({ identifier: idIn.value, password: passIn.value });
+      applyAccountData(bundle);
+      passIn.value = '';
+      $('#auth-screen').classList.add('hidden');
+      $('#title').classList.remove('hidden');
+      G.state = 'title';
+      UI.toast(isReg ? `Chào mừng <b>${bundle.profile.display_name}</b>! Thế Giới riêng (${bundle.world.invite_code}) đã sẵn sàng!` : `Đã khôi phục tiến trình của <b>${bundle.profile.display_name}</b>!`, 'gold');
+    } catch (err) {
+      errEl.textContent = err.message || 'Đăng nhập thất bại';
+      errEl.classList.remove('hidden');
+    } finally {
+      subBtn.disabled = false;
+      subBtn.textContent = prevTxt;
+    }
+  };
+}
+
+function initCoop() {
+  coop = createCoopEngine({
+    createRemoteMesh: (heroId) => {
+      const m = createAnimeHero(heroId);
+      scene.add(m.root);
+      return m;
+    },
+    removeRemoteMesh: (m) => { if (m?.root) scene.remove(m.root); },
+    animateRemoteMesh: (m, t, dt, st) => animateAnimeHero(m, t, st),
+    worldUiRoot: () => $('#world-ui'),
+    project,
+    toast: (msg, cls) => UI.toast(msg, cls),
+    getLocalState: () => ({
+      ar: G.ar,
+      heroId: G.party[G.activeIdx]?.id || 'traveler',
+      x: G.p.x, y: G.p.y, z: G.p.z, yaw: G.p.yaw,
+      moving: Math.hypot(G.p.vx, G.p.vz) > 0.6,
+      sprinting: !!keys.shift, gliding: G.p.gliding,
+      atkAnim: G.p.atkAnim, qPoseT: G.p.qPoseT,
+    }),
+    onMembersChange: () => {
+      updateCoopBanner();
+      if (UI.getCurPanel?.() === 'coop') UI.renderPanel();
+    },
+    onRemoteSkill: (p) => {
+      const def = getHeroDef(p.heroId), elH = ELEMENTS[def.el].hex;
+      if (p.kind === 'q') {
+        addDome(p.x, p.y, p.z, 11, elH, 0.9);
+        addGroundWave(p.x, p.y, p.z, p.yaw, 13, elH, TAU, 0.9);
+        burst(p.x, p.y + 1.8, p.z, elH, 32, 10);
+      } else {
+        addGroundWave(p.x, p.y, p.z, p.yaw, 8.5, elH, TAU, 0.65);
+        burst(p.x, p.y + 1.2, p.z, elH, 18, 7);
+      }
+    },
+    onRemoteHit: (p) => {
+      const e = G.enemies[p.enemyIdx];
+      if (e && !e.dead) addHitSpark(e.x, e.y + 1.3, e.z, p.elType ? ELEMENTS[p.elType].hex : 0xfff0b0, false);
+    },
+    onChat: (msg, all) => {
+      const log = $('#coop-chat-log');
+      if (!log) return;
+      log.innerHTML = all.slice(-12).map((c) => `<div class="cm"><b>${c.from}:</b> ${c.text.replace(/</g, '&lt;')}</div>`).join('');
+      log.scrollTop = log.scrollHeight;
+    },
+    onKicked: async () => {
+      UI.toast('Chủ thế giới đã kết thúc phiên Co-Op. Đang trở về Thế Giới của bạn…', 'rare');
+      await returnHomeWorld();
+    },
+  });
+}
+
 try {
-  initThree(); bindEvents();
+  initThree(); initCoop(); bindEvents(); initAuthUI();
   $('#load-fill').style.width = '100%';
-  setTimeout(() => {
-    $('#loading').classList.add('hidden'); $('#title').classList.remove('hidden');
-    if (hasSave()) $('#btn-continue').style.display = '';
-    G.state = 'title'; G.p.y = getWalkHeight(G.p.x, G.p.z);
-    requestAnimationFrame(frame);
-  }, 180);
+  loadMyAccountBundle()
+    .then((bundle) => {
+      $('#loading').classList.add('hidden');
+      if (bundle) {
+        applyAccountData(bundle);
+        $('#title').classList.remove('hidden');
+        G.state = 'title';
+      } else {
+        $('#auth-screen').classList.remove('hidden');
+        G.state = 'auth';
+      }
+      G.p.y = getWalkHeight(G.p.x, G.p.z);
+      requestAnimationFrame(frame);
+    })
+    .catch((err) => {
+      console.warn('Session check fallback:', err);
+      $('#loading').classList.add('hidden');
+      $('#auth-screen').classList.remove('hidden');
+      G.state = 'auth';
+      requestAnimationFrame(frame);
+    });
 } catch (err) {
   console.error(err);
   $('#loading').innerHTML = `<div class="title-box"><div class="logo-text" style="font-size:40px">LỖI WEBGL 3D</div><p>${String(err.message || err)}</p></div>`;
