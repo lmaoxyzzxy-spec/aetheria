@@ -112,7 +112,7 @@ export function buildOpenWorld(scene, tex) {
   const rng = mulberry32(7777);
   const colliders = [], windmills = [], swayTrees = [], waypoints = [], windCurrents = [], windOrbs = [];
   const chests = [], gatherNodes = [], cookingPots = [], campGroups = {}, spawns = [], npcs = [], floatingPillars = [];
-  const skyIslands = [], waterfallMats = [], godRays = [], birds = [];
+  const skyIslands = [], waterfallMats = [], godRays = [], birds = [], seelies = [], butterflies = [], banners = [], lanternMats = [];
   const addCol = (x, z, r, h = 12) => colliders.push({ x, z, r, h });
 
   // 1) ĐỊA HÌNH 320×320 VỚI NORMAL MAP CỎ VẼ TAY + VÁCH ĐÁ PHÂN LỚP STRATA!
@@ -182,7 +182,18 @@ export function buildOpenWorld(scene, tex) {
         const px = bx + Math.cos(brAng) * side, pz = bz - Math.sin(brAng) * side;
         const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.38, 0.5), stoneW); post.position.set(px, by + 0.66, pz); post.castShadow = true; scene.add(post);
         if (i % 4 === 0 && i > 0 && i < 14) { const pier = new THREE.Mesh(new THREE.BoxGeometry(1.15, by + 4.5, 1.15), stoneW); pier.position.set(px, (by - 4.5) / 2, pz); pier.castShadow = true; scene.add(pier); }
-        if (i % 4 === 2) { const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.26, 0), new THREE.MeshBasicMaterial({ color: 0xffe49c })); orb.position.set(px, by + 1.56, pz); scene.add(orb); }
+        if (i % 4 === 2) {
+          const lm = new THREE.MeshBasicMaterial({ color: 0xffe49c });
+          lanternMats.push(lm);
+          const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), lm); orb.position.set(px, by + 1.56, pz); scene.add(orb);
+        }
+        if (i % 6 === 0 && i > 0 && i < 14) {
+          const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.07, 3.4, 6), woodM); pole.position.set(px, by + 2.4, pz); scene.add(pole);
+          const bGeo = new THREE.PlaneGeometry(0.95, 2.2, 2, 6);
+          const bMat = new THREE.MeshStandardMaterial({ color: side > 0 ? 0x2b9c8c : 0xd6a43e, side: THREE.DoubleSide, roughness: 0.72 });
+          const ban = new THREE.Mesh(bGeo, bMat); ban.position.set(px, by + 2.7, pz); ban.rotation.y = brAng + Math.PI / 2;
+          scene.add(ban); banners.push({ mesh: ban, phase: i * 0.9 + side });
+        }
       });
     }
   }
@@ -431,17 +442,67 @@ export function buildOpenWorld(scene, tex) {
   const mapFog = document.createElement('canvas'); mapFog.width = mapRes; mapFog.height = mapRes;
   const mfg = mapFog.getContext('2d'); mfg.fillStyle = 'rgba(20,28,44,0.68)'; mfg.fillRect(0, 0, mapRes, mapRes);
 
-  const pCount = 220, pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(pCount * 3), pCol = new Float32Array(pCount * 3);
+  const pCount = 260, pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(pCount * 3), pCol = new Float32Array(pCount * 3);
   for (let i = 0; i < pCount; i++) { pPos[i * 3] = (rng() - 0.5) * 140; pPos[i * 3 + 1] = 2 + rng() * 18; pPos[i * 3 + 2] = (rng() - 0.5) * 140; pCol[i * 3] = 1; pCol[i * 3 + 1] = 0.96; pCol[i * 3 + 2] = 0.85; }
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
   const ambientPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.28, map: tex.petalTex, transparent: true, opacity: 0.62, depthWrite: false, vertexColors: true }));
   scene.add(ambientPts);
 
+  // 12) TIÊN LINH DẪN ĐƯỜNG (Seelies) & ĐÀI TIÊN LINH — đặc sản khám phá thế giới mở kiểu Genshin!
+  [
+    { id: 'seelie_1', sx: 7, sz: 31, gx: 4, gz: 18, col: 0x6efce8 },
+    { id: 'seelie_2', sx: -12, sz: 20, gx: -20, gz: 10, col: 0x74e8ff },
+    { id: 'seelie_3', sx: 28, sz: 22, gx: 38, gz: 14, col: 0xffe07a },
+    { id: 'seelie_4', sx: 36, sz: -18, gx: 46, gz: -22, col: 0x6efce8 },
+    { id: 'seelie_5', sx: -46, sz: -14, gx: -54, gz: -18, col: 0x74e8ff },
+  ].forEach((sd, idx) => {
+    const sy = getHeight(sd.sx, sd.sz) + 1.85, gy = getHeight(sd.gx, sd.gz);
+    // Đài Tiên Linh bằng đá cổ
+    const court = new THREE.Group(); court.position.set(sd.gx, gy, sd.gz);
+    const cBase = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.95, 1.35, 8), stoneW); cBase.position.y = 0.68; court.add(cBase);
+    const cCup = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.12, 6, 16), stoneW); cCup.rotation.x = Math.PI / 2; cCup.position.y = 1.4; court.add(cCup);
+    const cFlame = new THREE.Mesh(new THREE.OctahedronGeometry(0.42, 0), new THREE.MeshBasicMaterial({ color: sd.col, transparent: true, opacity: 0.9 }));
+    cFlame.position.y = 1.85; cFlame.visible = false; court.add(cFlame);
+    scene.add(court);
+    // Tiên Linh phát sáng bay lượn với 2 dải hào quang xoay quanh
+    const sg = new THREE.Group(); sg.position.set(sd.sx, sy, sd.sz);
+    const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+    const halo = new THREE.Mesh(new THREE.SphereGeometry(0.54, 12, 10), new THREE.MeshBasicMaterial({ color: sd.col, transparent: true, opacity: 0.55, blending: THREE.AdditiveBlending, depthWrite: false }));
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.045, 6, 20), new THREE.MeshBasicMaterial({ color: sd.col, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending }));
+    const tail = new THREE.Mesh(new THREE.ConeGeometry(0.24, 1.15, 7), new THREE.MeshBasicMaterial({ color: sd.col, transparent: true, opacity: 0.62, blending: THREE.AdditiveBlending, depthWrite: false }));
+    tail.position.y = -0.68; tail.rotation.x = Math.PI;
+    sg.add(body, halo, ring, tail); scene.add(sg);
+    seelies.push({ id: sd.id, x: sd.sx, y: sy, z: sd.sz, gx: sd.gx, gy: gy + 1.9, gz: sd.gz, col: sd.col, mesh: sg, ring, flame: cFlame, guiding: false, done: false, phase: idx * 1.3 });
+  });
+
+  // 13) 32 BƯỚM PHÁT SÁNG & ĐOM ĐÓM BAY RẬP RỜN TRÊN THẢO NGUYÊN!
+  const bfCols = [0xfff08a, 0x8ef8ff, 0xffb2d8, 0xb8ff98, 0xd8b4ff];
+  for (let i = 0; i < 32; i++) {
+    const bx = (rng() - 0.5) * 90, bz = 44 + (rng() - 0.5) * 90, by = Math.max(WATER_Y + 1.2, getHeight(bx, bz) + 1.2 + rng() * 2.2);
+    const colH = bfCols[i % bfCols.length];
+    const bMat = new THREE.MeshBasicMaterial({ color: colH, side: THREE.DoubleSide, transparent: true, opacity: 0.92 });
+    const bg = new THREE.Group(); bg.position.set(bx, by, bz);
+    const wGeo = new THREE.CircleGeometry(0.18, 5);
+    const wL = new THREE.Mesh(wGeo, bMat); wL.position.x = -0.14;
+    const wR = new THREE.Mesh(wGeo, bMat); wR.position.x = 0.14;
+    bg.add(wL, wR); scene.add(bg);
+    butterflies.push({ mesh: bg, wL, wR, cx: bx, cy: by, cz: bz, r: 2.2 + rng() * 4.0, spd: 0.6 + rng() * 0.9, phase: rng() * TAU });
+  }
+
+  // 14) DÃY NÚI MỜ CHÂN TRỜI TẠO CHIỀU SÂU HÙNG VĨ!
+  const mtMat = new THREE.MeshBasicMaterial({ color: 0x7ab4e0, transparent: true, opacity: 0.42, fog: true });
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * TAU, mr = 240 + (i % 3) * 32, mh = 55 + (i % 4) * 26, mw = 48 + (i % 3) * 18;
+    const pk = new THREE.Mesh(new THREE.ConeGeometry(mw, mh, 5), mtMat);
+    pk.position.set(Math.cos(a) * mr, mh * 0.32 - 8, Math.sin(a) * mr);
+    pk.rotation.y = i * 1.1; scene.add(pk);
+  }
+
   return {
     terrain, terrainMat, water, grassInst, grassField, flowerInst, ambientPts, vRing, stCry, stHalo,
     colliders, windmills, swayTrees, waypoints, windCurrents, windOrbs, chests,
     gatherNodes, cookingPots, campGroups, spawns, npcs, floatingPillars,
-    skyIslands, waterfallMats, godRays, birds, mapCanvas, mapFog, mapRes,
+    skyIslands, waterfallMats, godRays, birds, seelies, butterflies, banners, lanternMats, mapCanvas, mapFog, mapRes,
   };
 }
 
