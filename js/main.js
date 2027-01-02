@@ -36,7 +36,7 @@ const G = {
   combo: 0, comboT: 0, hitStop: 0, lockTarget: null, mouseLocked: false,
   p: {
     x: 0, y: 7, z: 44, vx: 0, vy: 0, vz: 0, yaw: Math.PI, grounded: true, gliding: false, climbing: false, swimming: false,
-    plunging: false, atkAnim: 0, atkStyle: 'n1', qPoseT: 0, burstZoomT: 0, spin: 0, atkCd: 0, invuln: 0, dashT: 0, comboStep: 0, comboT: 0,
+    plunging: false, atkAnim: 0, atkStyle: 'n1', qPoseT: 0, burstZoomT: 0, burstDimT: 0, spin: 0, atkCd: 0, invuln: 0, dashT: 0, comboStep: 0, comboT: 0,
   },
   interact: null, shake: 0, zoneId: -1,
 };
@@ -267,10 +267,18 @@ function addLightningArcFX(x1, y1, z1, x2, y2, z2, hex, dur = 0.30) {
   const a = makeLightningArc(x1, y1, z1, x2, y2, z2, hex); scene.add(a);
   G.fx.push({ mesh: a, t: 0, dur, kind: 'groupFade' });
 }
-function triggerBurstFlash(elHex) {
-  const bf = $('#burst-flash'); if (!bf) return;
-  bf.style.setProperty('--bfcol', '#' + elHex.toString(16).padStart(6, '0') + '88');
-  bf.classList.remove('show'); void bf.offsetWidth; bf.classList.add('show');
+function triggerBurstFlash(elHex, heroName = '', skillName = '', elKey = 'anemo') {
+  const hexStr = '#' + elHex.toString(16).padStart(6, '0');
+  const bf = $('#burst-flash');
+  if (bf) { bf.style.setProperty('--bfcol', hexStr + '88'); bf.classList.remove('show'); void bf.offsetWidth; bf.classList.add('show'); }
+  const bc = $('#burst-cutin');
+  if (bc && heroName) {
+    bc.style.setProperty('--bcCol', hexStr);
+    $('#bc-hero').textContent = heroName.toUpperCase();
+    $('#bc-skill').textContent = skillName.toUpperCase();
+    $('#bc-ico').innerHTML = `<svg class="ic"><use href="#i-${elKey}"/></svg>`;
+    bc.classList.remove('hidden', 'show'); void bc.offsetWidth; bc.classList.add('show');
+  }
 }
 function addMagicWave(x, y, z, r, dur, hex) {
   const m = makeMagicCircle(r, hex); m.position.set(x, y + 0.16, z); scene.add(m);
@@ -702,9 +710,10 @@ function useSkillE(isHold = false) {
 function useSkillQ() {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.qCd > 0 || ah.energy < def.qCost || ah.hp <= 0) return;
-  autoFaceNearest(18); flashSkillLight(elH, 11.0); G.hitStop = 0.052;
-  G.p.qPoseT = 0.72; G.p.burstZoomT = 0.85; triggerBurstFlash(elH);
-  ah.qCd = def.qCd; ah.energy = 0; G.p.invuln = 1.25; G.shake = 0.95;
+  autoFaceNearest(18); flashSkillLight(elH, 13.5); G.hitStop = 0.056;
+  G.p.qPoseT = 0.78; G.p.burstZoomT = 0.90; G.p.burstDimT = 1.05;
+  triggerBurstFlash(elH, def.name, def.qName, def.el);
+  ah.qCd = def.qCd; ah.energy = 0; G.p.invuln = 1.3; G.shake = 1.0;
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw);
   const qDmg = ah.atk * talMult(ah, 'q');
   SFX.play(def.el === 'geo' || def.el === 'dendro' || def.el === 'hydro' ? 'anemo' : def.el); SFX.play('react');
@@ -902,8 +911,9 @@ function updateSky(dt) {
   }
   world.water.position.x = G.p.x; world.water.position.z = G.p.z;
   if (skillLight && skillLight.intensity > 0.05) skillLight.intensity *= Math.exp(-dt * 4.5);
-  sunLight.intensity = zn === 5 ? 1.15 : lerp(1.65, 0.55, night); sunLight.color.copy(su.uSunCol.value);
-  hemiLight.intensity = zn === 5 ? 0.68 : lerp(0.86, 0.48, night);
+  const dimK = G.p.burstDimT > 0 ? clamp(G.p.burstDimT / 0.45, 0, 1) * 0.52 : 0;
+  sunLight.intensity = (zn === 5 ? 1.15 : lerp(1.72, 0.55, night)) * (1 - dimK); sunLight.color.copy(su.uSunCol.value);
+  hemiLight.intensity = (zn === 5 ? 0.68 : lerp(1.05, 0.48, night)) * (1 - dimK * 0.65);
 }
 
 function handleJumpOrGlide() {
@@ -919,7 +929,7 @@ function updatePlayer(dt) {
   G.roster.forEach((h) => { if (h.eCd > 0) h.eCd -= dt; if (h.qCd > 0) h.qCd -= dt; });
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   if (p.atkCd > 0) p.atkCd -= dt; if (p.atkAnim > 0) p.atkAnim -= dt;
-  if (p.qPoseT > 0) p.qPoseT -= dt; if (p.burstZoomT > 0) p.burstZoomT -= dt;
+  if (p.qPoseT > 0) p.qPoseT -= dt; if (p.burstZoomT > 0) p.burstZoomT -= dt; if (p.burstDimT > 0) p.burstDimT -= dt;
   if (p.spin > 0) p.spin -= dt; if (p.invuln > 0) p.invuln -= dt;
   if (p.comboT > 0) p.comboT -= dt; if (p.dashT > 0) p.dashT -= dt;
 
@@ -1170,6 +1180,7 @@ function updateFX(dt) {
     if (f.kind === 'tornado') {
       f.x += f.vx * dt; f.z += f.vz * dt; f.mesh.position.set(f.x, getHeight(f.x, f.z), f.z);
       f.mesh.userData.shells?.forEach((s, idx) => { s.material.uniforms.uTime.value = G.t; s.rotation.y += dt * (idx % 2 ? -5 : 4); });
+      if (f.mesh.userData.darkCore) f.mesh.userData.darkCore.rotation.y -= dt * 3.2;
       if (f.mesh.userData.blades) f.mesh.userData.blades.rotation.y += dt * 7.5;
       if (f.mesh.userData.sigil) f.mesh.userData.sigil.material.uniforms.uTime.value = G.t;
       f.tick -= dt; if (f.tick <= 0) {
