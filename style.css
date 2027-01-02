@@ -306,6 +306,67 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #tb-q{right:92px;bottom:92px;width:54px;height:54px;border-color:var(--gold2)}#tb-jmp{right:24px;bottom:122px;width:48px;height:48px}
 #tb-spr{right:152px;bottom:80px;width:44px;height:44px}#tb-f{right:164px;bottom:24px;width:46px;height:46px}
 
+/* ===== MANDATORY AUTH SCREEN, ACCOUNT BADGE, CO-OP & DRAMATIC STORY THEATER ===== */
+#auth-screen{z-index:75;background:radial-gradient(ellipse at 50% 35%,rgba(28,48,86,.58),rgba(10,15,28,.86));backdrop-filter:blur(7px)}
+.auth-card{width:min(440px,94vw);background:linear-gradient(180deg,rgba(28,36,56,.95),rgba(16,22,36,.97));border:2px solid var(--gold);border-radius:20px;padding:22px 24px;box-shadow:0 24px 70px rgba(0,0,0,.72);text-align:center}
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0 12px;background:rgba(10,14,24,.6);padding:4px;border-radius:999px;border:1px solid rgba(255,255,255,.15)}
+.auth-tabs button{padding:8px 12px;border-radius:999px;font-size:12.5px;font-weight:700;color:#c9d6f0}
+.auth-tabs button.on{background:linear-gradient(180deg,#fff6df,#ebd49a);color:#261b05;box-shadow:0 3px 12px rgba(255,222,130,.35)}
+.auth-mode{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.auth-mode button{padding:7px 10px;border-radius:10px;font-size:11.5px;font-weight:700;background:rgba(255,255,255,.06);border:1.5px solid rgba(255,255,255,.16);color:#d7e4ff}
+.auth-mode button.on{background:rgba(98,232,255,.16);border-color:#78e8ff;color:#fff}
+.auth-form{display:flex;flex-direction:column;gap:8px;text-align:left}
+.af-lbl{font-size:11.5px;font-weight:700;color:var(--gold2);margin-top:2px}
+.auth-form input{width:100%;padding:10px 13px;border-radius:10px;border:1.5px solid rgba(255,255,255,.22);background:rgba(10,14,26,.78);color:#fff;font:inherit;font-size:13.5px;outline:none;user-select:text;-webkit-user-select:text}
+.auth-form input:focus{border-color:#82e8ff;box-shadow:0 0 0 3px rgba(130,232,255,.2)}
+.auth-err{padding:8px 11px;border-radius:10px;background:rgba(220,50,62,.22);border:1px solid #ff6b78;color:#ffd2d6;font-size:12px;font-weight:600}
+.auth-note{margin-top:12px;padding:9px 11px;border-radius:11px;background:rgba(120,245,200,.10);border:1px solid rgba(120,245,200,.34);font-size:11.2px;line-height:1.55;color:#dffef5}
+.title-acc{padding:7px 16px;border-radius:999px;background:rgba(16,24,42,.8);border:1.5px solid var(--gold);color:#fff4d0;font-size:12.5px;font-weight:700;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.4)}
+
+#account-chip{display:inline-flex;align-items:center;gap:6px;width:fit-content;font-size:10.5px;font-weight:700;color:#ffeab5;background:rgba(16,24,42,.74);border:1px solid rgba(217,183,117,.5);padding:2px 9px;border-radius:999px;cursor:pointer;pointer-events:auto}
+#account-chip:hover{background:rgba(42,56,88,.88);border-color:#fff}
+#tr-tools .btn-coop{border-color:#7ef7cc;color:#9cfce0;box-shadow:0 0 14px rgba(110,245,200,.42)}
+
+#coop-banner{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:11;display:inline-flex;align-items:center;gap:10px;padding:6px 14px;border-radius:999px;background:rgba(16,28,46,.88);border:1.5px solid #7ef7cc;color:#e6fff6;font-size:12px;font-weight:700;backdrop-filter:blur(8px);box-shadow:0 6px 20px rgba(0,0,0,.4);pointer-events:auto}
+#coop-banner button{padding:4px 11px;border-radius:999px;background:#ff7468;color:#fff;font-size:11px;font-weight:800}
+#invite-popup{position:fixed;right:18px;top:110px;z-index:35;width:min(320px,86vw);padding:13px 15px;border-radius:14px;background:linear-gradient(180deg,rgba(24,36,58,.96),rgba(14,20,34,.98));border:2px solid #7ef7cc;box-shadow:0 12px 34px rgba(0,0,0,.6);pointer-events:auto;animation:tin .25s ease}
+#inv-pop-txt{font-size:12.5px;font-weight:700;color:#fff;line-height:1.45;margin-bottom:9px}
+.inv-pop-btns{display:flex;gap:8px;justify-content:flex-end}
+.inv-no{padding:6px 12px;border-radius:999px;background:rgba(255,255,255,.12);color:#dce6f8;font-size:12px;font-weight:700}
+
+#coop-chat{position:fixed;left:14px;bottom:118px;z-index:11;width:min(320px,78vw);background:rgba(14,20,34,.72);border:1px solid rgba(255,255,255,.22);border-radius:12px;padding:7px;backdrop-filter:blur(6px);pointer-events:auto}
+#coop-chat-log{max-height:110px;overflow-y:auto;font-size:11.5px;line-height:1.45;display:flex;flex-direction:column;gap:3px;margin-bottom:6px}
+#coop-chat-log .cm b{color:#7ef7cc}
+#coop-chat-form{display:flex;gap:5px}
+#coop-chat-in{flex:1;min-width:0;padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.22);background:rgba(10,14,24,.75);color:#fff;font:inherit;font-size:11.5px;outline:none;user-select:text;-webkit-user-select:text}
+#coop-chat-form button{padding:5px 10px;border-radius:8px;background:var(--gold);color:#201604;font-size:11px;font-weight:800}
+
+.w-coop-tag{position:absolute;transform:translate(-50%,-100%);display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;background:rgba(14,22,38,.82);border:1.5px solid #7ef7cc;font-size:11px;color:#fff;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.55)}
+.w-coop-tag .wc-ar{font-size:9.5px;font-weight:800;color:#ffe48c}
+
+/* Dramatic Story Cinema Theater */
+#story-modal{position:fixed;inset:0;z-index:70;display:flex;flex-direction:column;justify-content:space-between;background:radial-gradient(ellipse at 50% 45%,transparent 35%,rgba(8,12,24,.68) 100%);pointer-events:auto}
+.st-bar{height:58px;background:linear-gradient(180deg,rgba(8,11,20,.94),rgba(8,11,20,.72));display:flex;align-items:center;justify-content:space-between;padding:0 24px;border-bottom:1px solid rgba(217,183,117,.35)}
+.st-bar.bot{height:44px;background:linear-gradient(0deg,rgba(8,11,20,.94),rgba(8,11,20,.65));border-bottom:none;border-top:1px solid rgba(217,183,117,.35)}
+#st-chapter{font-family:var(--f-display);font-size:20px;font-weight:700;letter-spacing:.14em;color:var(--gold2);text-shadow:0 0 14px rgba(255,214,110,.55)}
+#st-skip{padding:6px 14px;border-radius:999px;background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.35);font-size:12px;font-weight:700;color:#fff}
+.st-box{width:min(840px,94vw);margin:auto auto 18px;background:linear-gradient(180deg,rgba(20,27,44,.94),rgba(12,16,28,.97));border:2px solid var(--gold);border-radius:18px;padding:18px 24px;box-shadow:0 20px 60px rgba(0,0,0,.78);backdrop-filter:blur(10px)}
+.st-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px;border-bottom:1px solid rgba(255,255,255,.12);padding-bottom:6px}
+.st-head b{font-family:var(--f-display);font-size:26px;color:var(--gold2)}
+.st-head small{font-size:11.5px;font-weight:700;color:#a8c0e4;letter-spacing:.08em;text-transform:uppercase}
+.st-text{font-size:15.5px;line-height:1.68;color:#f8f5ec;min-height:54px}
+.st-choices{display:flex;flex-direction:column;gap:8px;margin-top:13px}
+.st-choices button{justify-content:flex-start;text-align:left;padding:10px 16px;border-radius:12px;background:rgba(246,241,228,.09);border:1.5px solid rgba(217,183,117,.65);color:#fff6dc;font-size:13.5px;font-weight:600}
+.st-choices button:hover{background:linear-gradient(90deg,rgba(246,225,165,.28),rgba(120,235,255,.18));border-color:#fff;transform:translateX(4px)}
+.st-foot{display:flex;align-items:center;justify-content:space-between;margin-top:12px;font-size:12px;color:#9fb2d4}
+
+.coop-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+@media(max-width:780px){.coop-grid{grid-template-columns:1fr}}
+.coop-box{background:rgba(10,14,26,.62);border:1.5px solid rgba(255,255,255,.16);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:9px}
+.coop-code{font-family:monospace;font-size:20px;font-weight:800;letter-spacing:.12em;color:#7ef7cc;background:rgba(16,36,42,.85);border:1.5px solid #7ef7cc;padding:7px 12px;border-radius:10px;text-align:center}
+.coop-in{width:100%;padding:8px 11px;border-radius:10px;border:1.5px solid rgba(255,255,255,.22);background:rgba(10,14,26,.85);color:#fff;font:inherit;font-size:12.5px;outline:none;user-select:text;-webkit-user-select:text}
+
+
 @media(max-width:960px){
   #mini-wrap,#mini{width:96px;height:96px;flex:0 0 96px}
   #tr-tools{max-width:210px;gap:5px}
