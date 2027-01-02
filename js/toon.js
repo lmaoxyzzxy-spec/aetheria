@@ -449,22 +449,33 @@ export function createAnimeWater(worldSize, waterY, getHeight) {
   const depthTex = new THREE.DataTexture(depthData, res, res, THREE.RGBAFormat);
   depthTex.minFilter = THREE.LinearFilter; depthTex.magFilter = THREE.LinearFilter; depthTex.needsUpdate = true;
 
-  const geo = new THREE.PlaneGeometry(worldSize, worldSize, 1, 1); geo.rotateX(-Math.PI / 2);
+  const geo = new THREE.PlaneGeometry(worldSize * 3.0, worldSize * 3.0, 1, 1); geo.rotateX(-Math.PI / 2);
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     uniforms: {
       uTime: { value: 0 }, uDepth: { value: depthTex }, uWorldSize: { value: worldSize },
+      uInfoTex: { value: depthTex }, uMapCenter: { value: new THREE.Vector2(0, 44) }, uMapSpan: { value: 128.0 }, uUseLive: { value: 0.0 },
       uSunDir: { value: new THREE.Vector3(0.45, 0.52, -0.72).normalize() },
       uSkyCol: { value: new THREE.Color(0x47a4f7) }, uSunCol: { value: new THREE.Color(0xfff6d4) },
-      uFogCol: { value: new THREE.Color(0xbce4ff) }, uFogD: { value: 0.0028 },
+      uFogCol: { value: new THREE.Color(0xbce4ff) }, uFogD: { value: 0.0024 },
     },
     vertexShader: `varying vec3 vWP; void main() { vec4 wp = modelMatrix * vec4(position, 1.0); vWP = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: `
-      uniform float uTime, uWorldSize, uFogD; uniform sampler2D uDepth; uniform vec3 uSunDir, uSkyCol, uSunCol, uFogCol; varying vec3 vWP;
+      uniform float uTime, uWorldSize, uFogD, uMapSpan, uUseLive;
+      uniform vec2 uMapCenter;
+      uniform sampler2D uDepth, uInfoTex;
+      uniform vec3 uSunDir, uSkyCol, uSunCol, uFogCol;
+      varying vec3 vWP;
       float wave(vec2 p) { return sin(p.x * 0.52 + uTime * 1.55) * cos(p.y * 0.46 - uTime * 1.25) + sin(p.x * 1.15 - p.y * 0.92 + uTime * 2.15) * 0.48; }
       void main() {
-        vec2 uv = (vWP.xz + uWorldSize * 0.5) / uWorldSize;
-        float depth = texture2D(uDepth, uv).r;
+        vec2 liveUv = (vWP.xz - uMapCenter + uMapSpan * 0.5) / uMapSpan;
+        float depth = 0.65;
+        if (uUseLive > 0.5 && liveUv.x >= 0.0 && liveUv.x <= 1.0 && liveUv.y >= 0.0 && liveUv.y <= 1.0) {
+          depth = texture2D(uInfoTex, liveUv).a;
+        } else {
+          vec2 uv = (vWP.xz + uWorldSize * 0.5) / uWorldSize;
+          if (uv.x >= 0.0 && uv.x <= 1.0 && uv.y >= 0.0 && uv.y <= 1.0) depth = texture2D(uDepth, uv).r;
+        }
         vec3 shallow = vec3(0.18, 0.84, 0.92);
         vec3 midCol = vec3(0.08, 0.58, 0.82);
         vec3 deep = vec3(0.04, 0.28, 0.62);
