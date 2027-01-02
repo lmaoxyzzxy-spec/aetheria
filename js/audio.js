@@ -157,6 +157,7 @@ class SoundEngine {
       case 'wish4': [523, 659, 784, 988].forEach((f, idx) => this.tone(f, 0.55, 'triangle', 0.12, this.revSend, idx * 0.08)); break;
       case 'wish5': [523, 659, 784, 1046, 1318, 1568].forEach((f, idx) => this.tone(f, 0.75, 'sine', 0.13, this.revSend, idx * 0.085)); break;
       case 'cook': this.tone(587, 0.15, 'triangle', 0.1); this.tone(880, 0.28, 'sine', 0.1, this.revSend, 0.12); break;
+      case 'guide': [659, 880, 1175, 1568].forEach((f, idx) => this.tone(f, 0.48, 'sine', 0.085, this.revSend, idx * 0.055)); break;
       case 'ui': this.tone(720, 0.065, 'sine', 0.065); break;
     }
   }

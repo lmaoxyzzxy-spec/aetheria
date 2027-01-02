@@ -166,6 +166,15 @@ export function createUI(api) {
       stn.classList.toggle('hidden', !showSt);
       if (showSt && stnSec) stnSec.textContent = `${G.p.stunT.toFixed(1)}s`;
     }
+    const gt = api.getGuideTarget?.();
+    document.querySelectorAll('#tr-tools button[data-panel]').forEach((b) => {
+      b.classList.toggle('hint-pulse', !!(G.guideOn && gt?.panelHint && b.dataset.panel === gt.panelHint));
+    });
+    const gTog = $('#btn-guide-toggle');
+    if (gTog) {
+      gTog.classList.toggle('on', !!G.guideOn);
+      gTog.textContent = G.guideOn ? '🧭 Đang bật' : '🧭 Đã tắt';
+    }
     drawMinimap(camYaw);
   }
 
@@ -204,6 +213,23 @@ export function createUI(api) {
     (api.getLeyLines ? api.getLeyLines() : []).forEach((l) => { if (l.done) return; const [px, py] = toPx(l.x, l.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = l.isGold ? '#ffd65c' : '#5cc8ff'; g.beginPath(); g.arc(px, py, 4.5, 0, TAU); g.fill(); });
     (wld.seelies || []).forEach((s) => { if (s.done) return; const [px, py] = toPx(s.x, s.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = '#6efce8'; g.beginPath(); g.arc(px, py, 3.6, 0, TAU); g.fill(); });
     const [sx, sy] = toPx(STATUE.x, STATUE.z); if (Math.hypot(sx - w / 2, sy - h / 2) < w * 0.48) { g.strokeStyle = '#62ffe0'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 6, 0, TAU); g.stroke(); }
+    // Tia sáng dẫn đường & ghim kim cương vàng mục tiêu nhiệm vụ ngay trên Minimap!
+    const gt = api.getGuideTarget?.();
+    if (gt && G.guideOn) {
+      const [gx0, gy0] = toPx(gt.x, gt.z);
+      const dx = gx0 - w / 2, dy = gy0 - h / 2, d = Math.hypot(dx, dy);
+      const maxR = w * 0.44;
+      const gx = d > maxR ? w / 2 + (dx / d) * maxR : gx0;
+      const gy = d > maxR ? h / 2 + (dy / d) * maxR : gy0;
+      g.save();
+      g.strokeStyle = 'rgba(255,224,102,0.85)'; g.lineWidth = 2.2; g.setLineDash([4, 4]);
+      g.beginPath(); g.moveTo(w / 2, h / 2); g.lineTo(gx, gy); g.stroke();
+      g.setLineDash([]);
+      g.fillStyle = '#ffe066'; g.strokeStyle = '#141c2c'; g.lineWidth = 1.6;
+      g.beginPath(); g.moveTo(gx, gy - 6); g.lineTo(gx + 5, gy); g.lineTo(gx, gy + 6); g.lineTo(gx - 5, gy); g.closePath();
+      g.fill(); g.stroke();
+      g.restore();
+    }
     $('#mini-arrow').style.transform = `translate(-50%,-60%) rotate(${-G.p.yaw + Math.PI}rad)`;
     void camYaw;
   }
@@ -997,7 +1023,7 @@ export function createUI(api) {
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>E</kbd>/<kbd>Q</kbd> Kỹ năng tướng · <kbd>V</kbd> <b>Kỹ Năng Chế Tạo</b> · <kbd>K</kbd> <b>Lò Rèn, Craft Đồ &amp; Craft Kỹ Năng</b> · <kbd>T</kbd> <b>Sự Kiện Thế Giới kiếm đồ</b><br><kbd>C</kbd> <b>Lối Build, Cường hóa, Thiên phú 1–15</b> · <kbd>J</kbd> <b>18 Chương Sử Thi</b> · <kbd>F2</kbd> Co-Op &amp; PvP · <kbd>F3</kbd> Cầu Nguyện`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu · <kbd>G</kbd> <b>Tia Sáng &amp; Tinh Linh Lyra dẫn đường</b><br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>E</kbd>/<kbd>Q</kbd> Kỹ năng tướng · <kbd>V</kbd> <b>Kỹ Năng Chế Tạo</b> · <kbd>K</kbd> <b>Lò Rèn, Craft Đồ &amp; Craft Kỹ Năng</b> · <kbd>T</kbd> <b>Sự Kiện Thế Giới kiếm đồ</b><br><kbd>C</kbd> <b>Lối Build, Cường hóa, Thiên phú 1–15</b> · <kbd>J</kbd> <b>18 Chương Sử Thi</b> · <kbd>F2</kbd> Co-Op &amp; PvP · <kbd>F3</kbd> Cầu Nguyện`;
 
   /* ----- Sân Khấu Cắt Cảnh Cốt Truyện Có Lựa Chọn Phân Nhánh ----- */
   function playStoryScene(chapterLabel, lines, onComplete, onChoice) {

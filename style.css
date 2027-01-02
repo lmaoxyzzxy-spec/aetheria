@@ -136,6 +136,18 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #tracker{background:rgba(18,26,42,.66);border:1px solid rgba(255,255,255,.2);border-radius:10px;padding:7px 10px;font-size:11px;line-height:1.45;backdrop-filter:blur(6px);text-shadow:0 1px 2px #000}
 #tracker .tq{color:var(--gold2);font-weight:700;margin-bottom:2px}
 #tracker .ok{color:#9bf7a8;font-weight:700}
+#guide-row{display:flex;gap:5px;margin-top:2px;pointer-events:auto}
+#guide-row button{padding:3px 9px;border-radius:999px;background:rgba(18,28,48,.82);border:1px solid rgba(255,224,110,.55);color:#ffe896;font-size:10.5px;font-weight:800;backdrop-filter:blur(6px)}
+#guide-row button:hover{background:#fff4d0;color:#1b2336;transform:translateY(-1px)}
+#guide-row button.on{background:linear-gradient(90deg,rgba(44,120,112,.88),rgba(28,68,94,.88));border-color:#7ef7e0;color:#dcfff8}
+#tr-tools button.hint-pulse{border-color:#ffe066;color:#fff6c8;box-shadow:0 0 20px 4px rgba(255,220,90,.82);animation:qReadyPulse 1.2s ease-in-out infinite}
+#quest-marker{position:fixed;transform:translate(-50%,-50%);z-index:8;display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;background:rgba(16,24,42,.82);border:1.5px solid #ffe066;color:#fff8dc;font-size:11px;font-weight:800;box-shadow:0 0 16px rgba(255,214,80,.55);pointer-events:none;white-space:nowrap}
+#quest-marker .qm-ico{color:#ffe066;font-size:13px;text-shadow:0 0 10px #ffe066}
+#quest-marker b{color:#7ef7e0}
+#quest-marker.edge{border-color:#7ef7e0;background:rgba(14,26,44,.92)}
+#lyra-tip{position:fixed;left:50%;bottom:112px;transform:translateX(-50%);z-index:11;max-width:min(520px,86vw);padding:7px 14px;border-radius:999px;background:linear-gradient(90deg,rgba(16,32,52,.92),rgba(28,24,52,.92));border:1.5px solid #82f7e8;color:#f4fffd;font-size:12px;font-weight:600;box-shadow:0 6px 22px rgba(90,235,220,.32);backdrop-filter:blur(8px);pointer-events:none;display:inline-flex;align-items:center;gap:6px}
+#lyra-tip .lt-ico{color:#ffe066;font-size:14px}
+#lyra-tip b{color:#ffe48c}
 
 /* Top Right Icons */
 #tr-tools{position:absolute;right:14px;top:14px;display:flex;gap:7px;flex-wrap:wrap;justify-content:flex-end}

@@ -181,6 +181,10 @@
       <div id="account-chip" title="Bấm để mở Thế Giới &amp; Mời Bạn Bè (F2)">UID — · ☁</div>
       <div id="coord-chip">0m, 44m · 25 chunk</div>
       <div id="tracker"></div>
+      <div id="guide-row">
+        <button id="btn-guide-pulse" title="Phát Tia Sáng &amp; gọi Tinh Linh Lyra bay dẫn đường (G)">✨ Dẫn đường [G]</button>
+        <button id="btn-guide-toggle" class="on" title="Bật/tắt Tia Sáng &amp; bạn đồng hành Lyra">🧭 Đang bật</button>
+      </div>
     </div>
   </div>
 
@@ -254,6 +258,10 @@
 
   <!-- Interaction Prompt -->
   <div id="prompt" class="hidden"><kbd>F</kbd><span id="prompt-txt">Tương tác</span></div>
+
+  <!-- 3D Projected Quest Waypoint Marker & Companion Lyra Speech Bubble -->
+  <div id="quest-marker" class="hidden"><span class="qm-ico">◆</span><b id="qm-dist">0m</b><span id="qm-lbl">Mục tiêu</span></div>
+  <div id="lyra-tip" class="hidden"><span class="lt-ico">✦</span><b>Lyra:</b> <span id="lt-txt"></span></div>
 
   <!-- Toasts & Zone Banner -->
   <div id="toasts"></div>

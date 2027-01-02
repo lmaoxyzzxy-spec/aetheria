@@ -11,7 +11,7 @@ import { SFX } from './audio.js';
 import { createAnimeTextures, createAnimeSky, bakeSkyEnv } from './toon.js';
 import { SHARED_UNI, createAnimeGradingPass } from './shaders.js';
 import { createChunkStreamer } from './chunks.js';
-import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, VOID, WATER_Y } from './world.js';
+import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, ISLE, CRAG, SNOW, VOID, WATER_Y } from './world.js';
 import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures, makeHeroWeapon, makeGlider, addContactShadow } from './models.js';
 import { preloadCoreAvatars, buildRealisticHeroInstance, animateRealisticHero, isRealisticMode, setRealisticMode, setCustomAvatarBlobUrl } from './avatars.js';
 import {
@@ -21,6 +21,7 @@ import {
   makeGeoMeteor, makeGeoStele, makeDendroSanctuary, makeWindBlackhole, makeDashBurst,
   makeShockDome, makeSpikeField, makeElementColumn, makeGroundWave, makeStormCloud,
   makeHitSpark, makeTelegraphRing, makeIceCage, makeStunHalo,
+  makeGuideCompanion, makeQuestGuidingBeam, makeQuestBeacon,
 } from './vfx.js';
 import { CAM, camKick, updateCamFx, applyCamPost, camTimeScale, skillCam } from './camfx.js';
 import { resolveElementalReaction } from './combat.js';
@@ -42,7 +43,7 @@ import { WORLD_EVENTS, EVENT_MILESTONES, EVENT_SHOP, defaultEventsState } from '
 const getHeroDef = (id) => HERO_DEFS.find((d) => d.id === id) || HERO_DEFS[0];
 
 const G = {
-  state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', drs: true, bloomOn: true, showFps: false,
+  state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', drs: true, bloomOn: true, showFps: false, guideOn: true,
   ar: 1, arXp: 0, primo: 0, mora: 0, orbsTaken: 0,
   wish: defaultWishState(),
   maxStam: 100, stam: 100, atkBuffT: 0, critBuffT: 0, emBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
@@ -63,6 +64,9 @@ const G = {
 
 let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer, coop;
 let footDustT = 0, activeLey = null, liveEvent = null, bossRespawnT = 0, storyPlaying = false, autoSaveT = 0, pendingInviteRow = null;
+let guideCompanion = null, guideBeam = null, guideBeacon = null;
+const guideState = { x: 1.2, y: 8.8, z: 42.5, yaw: Math.PI, pulseT: 0, tipT: 0, sparkleT: 0, lastAct: 0 };
+const guideProjVec = new THREE.Vector3();
 let partPool = null, partSlots = [], partCursor = 0, perfFrame = 0, hudAccum = 0, drsScale = 1.0, drsAccumT = 0, drsFrames = 0, lastSceneDC = 0;
 const partDummy = new THREE.Object3D(), partColor = new THREE.Color(), partUp = new THREE.Vector3(0, 1, 0), partVel = new THREE.Vector3();
 const MAX_PARTS = 260;
@@ -1630,6 +1634,245 @@ function buyEventShopItem(id) {
   UI.toast(`🛒 Đã đổi thành công: <b>${it.name}</b>!`, 'gold'); SFX.play('chest'); saveGame(true);
 }
 
+/* ----- HỆ THỐNG BẠN ĐỒNG HÀNH DẪN ĐƯỜNG (TINH LINH LYRA) & TIA SÁNG DẪN ĐƯỜNG 3D ----- */
+function getGuideTarget() {
+  // 1) Ưu tiên cao nhất: Sự Kiện Thế Giới 3D đang diễn ra!
+  if (liveEvent) {
+    if (liveEvent.id === 'meteor_rush') {
+      const rem = (liveEvent.caches || []).filter((c) => !c.taken);
+      if (rem.length) {
+        rem.sort((a, b) => Math.hypot(a.x - G.p.x, a.z - G.p.z) - Math.hypot(b.x - G.p.x, b.z - G.p.z));
+        return { x: rem[0].x, z: rem[0].z, label: 'Sao Băng Tinh Thạch', color: 0x6ee8ff, tip: 'Đi theo tia sáng xanh cùng Lyra để thu hoạch khối Sao Băng gần nhất!' };
+      }
+    }
+    const evEn = G.enemies.filter((e) => !e.dead && e.eventId === liveEvent.uid)
+      .sort((a, b) => Math.hypot(a.x - G.p.x, a.z - G.p.z) - Math.hypot(b.x - G.p.x, b.z - G.p.z));
+    if (evEn.length) {
+      return {
+        x: evEn[0].x, z: evEn[0].z, label: evEn[0].name, color: 0xff8468,
+        tip: liveEvent.id === 'parry_trial'
+          ? 'Giữ Chuột Phải hoặc [R] đúng lúc quái vung đòn để Parry (+2 điểm)!'
+          : `Đánh bại ${evEn[0].name} để hoàn thành Sự Kiện và nhận thưởng 5★!`,
+      };
+    }
+    return { x: liveEvent.cx, z: liveEvent.cz, label: liveEvent.def.name, color: 0xff9468, tip: 'Quay lại tâm vòng sáng Sự Kiện!' };
+  }
+
+  // 2) Chương Cốt Truyện Sử Thi hiện tại (1 -> 18)
+  const act = getActiveStoryAct(G.story);
+  if (act && act.target) {
+    let panelHint = null;
+    if ([4, 5, 11, 13, 16].includes(act.act)) panelHint = 'craft';
+    else if ([6, 12, 15, 17].includes(act.act)) panelHint = 'events';
+    const hintKey = panelHint === 'craft' ? ' (nhấn [K] mở Lò Rèn hoặc [C] Build!)' : panelHint === 'events' ? ' (nhấn [T] mở Sự Kiện Thế Giới!)' : '';
+    return {
+      x: act.target.x, z: act.target.z, label: act.target.label, color: 0xffe066, panelHint,
+      tip: `${act.objective}${hintKey}`,
+    };
+  }
+
+  // 3) Nhiệm vụ khám phá thế giới còn lại
+  const q = QUESTS.find((qq) => !G.qDone[qq.id]);
+  if (q) {
+    if (q.id === 'q_statue') return { x: STATUE.x, z: STATUE.z, label: 'Đài Thần Phong', color: 0x62ffe0, tip: q.desc };
+    if (q.id === 'q_city') return { x: CITY.x, z: CITY.z, label: 'Thành Phong Lĩnh', color: 0xffe066, tip: q.desc };
+    if (q.id === 'q_crag') return { x: CRAG.x, z: CRAG.z, label: 'Vách Đá Hoàng Kim', color: 0xffc864, tip: q.desc };
+    if (q.id === 'q_snow') return { x: SNOW.x, z: SNOW.z, label: 'Đỉnh Băng Giá', color: 0x82e0ff, tip: q.desc };
+    if (q.id === 'q_boss') return { x: VOID.x, z: VOID.z, label: 'Vực Hư Không · Boss', color: 0xd88cff, tip: q.desc };
+    if (q.id === 'q_orbs') {
+      const orb = (world?.windOrbs || []).filter((o) => !o.taken)
+        .sort((a, b) => Math.hypot(a.x - G.p.x, a.z - G.p.z) - Math.hypot(b.x - G.p.x, b.z - G.p.z))[0];
+      if (orb) return { x: orb.x, z: orb.z, label: 'Phong Thần Đồng gần nhất', color: 0x7effe0, tip: 'Nhấn Space ×2 trên không để bung Cánh Gió nhặt Phong Thần Đồng!' };
+    }
+  }
+  return null;
+}
+
+function compassDirVi(dx, dz) {
+  const a = Math.atan2(dx, -dz); // 0 = Bắc (-Z), PI/2 = Đông (+X)
+  const dirs = ['Bắc', 'Đông Bắc', 'Đông', 'Đông Nam', 'Nam', 'Tây Nam', 'Tây', 'Tây Bắc'];
+  const idx = ((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8;
+  return dirs[idx];
+}
+
+function showLyraTip(text, dur = 5.5) {
+  const elTip = $('#lyra-tip'), txtEl = $('#lt-txt');
+  if (!elTip || !txtEl || !text) return;
+  txtEl.textContent = text;
+  elTip.classList.remove('hidden');
+  guideState.tipT = dur;
+}
+
+function triggerQuestGuidePulse() {
+  if (G.state !== 'play') return;
+  G.guideOn = true;
+  guideState.pulseT = 1.65;
+  SFX.play('guide');
+  const tgt = getGuideTarget();
+  if (!tgt) {
+    showLyraTip('Bạn đã hoàn thành toàn bộ mục tiêu hiện tại! Nhấn [T] mở Sự Kiện kiếm đồ hoặc [F2] tỷ thí PvP nhé!', 5.0);
+    return;
+  }
+  const dx = tgt.x - G.p.x, dz = tgt.z - G.p.z, dist = Math.round(Math.hypot(dx, dz));
+  const dir = compassDirVi(dx, dz);
+  burst(guideState.x, guideState.y, guideState.z, tgt.color || 0xffe066, 18, 5.5);
+  addRing(G.p.x, G.p.y + 0.15, G.p.z, 5.5, 0.55, tgt.color || 0xffe066);
+  showLyraTip(`Đi theo Tia Sáng hướng ${dir} (${dist}m) tới ${tgt.label} — ${tgt.tip}`, 6.5);
+}
+
+function toggleQuestGuide() {
+  G.guideOn = !G.guideOn;
+  SFX.play('ui');
+  if (G.guideOn) triggerQuestGuidePulse();
+  else {
+    $('#lyra-tip')?.classList.add('hidden');
+    $('#quest-marker')?.classList.add('hidden');
+    UI.toast('Đã tắt Tia Sáng & Bạn đồng hành Lyra (nhấn G để gọi lại bất cứ lúc nào).', '');
+  }
+}
+
+function updateQuestGuide(dt) {
+  const marker = $('#quest-marker'), tipEl = $('#lyra-tip');
+  if (guideState.tipT > 0) {
+    guideState.tipT -= dt;
+    if (guideState.tipT <= 0 && tipEl) tipEl.classList.add('hidden');
+  }
+  if (guideState.pulseT > 0) guideState.pulseT = Math.max(0, guideState.pulseT - dt);
+
+  if (G.state !== 'play' || !G.guideOn || !guideCompanion || !guideBeam || !guideBeacon) {
+    if (guideCompanion) guideCompanion.visible = false;
+    if (guideBeam) guideBeam.visible = false;
+    if (guideBeacon) guideBeacon.visible = false;
+    if (marker) marker.classList.add('hidden');
+    return;
+  }
+
+  const tgt = getGuideTarget();
+  const curActNum = G.story?.act || 1;
+  if (tgt && guideState.lastAct !== curActNum && !storyPlaying) {
+    guideState.lastAct = curActNum;
+    const dist0 = Math.round(Math.hypot(tgt.x - G.p.x, tgt.z - G.p.z));
+    showLyraTip(`Đi theo Lyra & Tia Sáng vàng (${dist0}m tới ${tgt.label})! Nhấn [G] bất cứ lúc nào để gọi sóng dẫn đường.`, 6.5);
+  }
+
+  // 1) Bạn đồng hành 3D Tinh Linh Sao · Lyra bay dẫn phía trước hoặc lượn cạnh vai người chơi!
+  guideCompanion.visible = true;
+  let desiredX, desiredZ, desiredY, desiredYaw;
+  let dist = 0, dirX = Math.sin(G.p.yaw), dirZ = Math.cos(G.p.yaw);
+  if (tgt) {
+    const dx = tgt.x - G.p.x, dz = tgt.z - G.p.z;
+    dist = Math.hypot(dx, dz);
+    if (dist > 0.1) { dirX = dx / dist; dirZ = dz / dist; }
+  }
+  const leading = !!(tgt && dist > 4.5);
+  if (leading) {
+    const leadDist = Math.min(dist - 1.5, guideState.pulseT > 0 ? 6.2 : 3.8);
+    const sideWobble = Math.sin(G.t * 2.1) * 0.72;
+    desiredX = G.p.x + dirX * leadDist - dirZ * sideWobble;
+    desiredZ = G.p.z + dirZ * leadDist + dirX * sideWobble;
+    desiredY = Math.max(G.p.y + 1.5, getWalkHeight(desiredX, desiredZ) + 1.85) + Math.sin(G.t * 3.4) * 0.22;
+    // Khi đã bay trước một đoạn, Lyra hơi ngoái lại nhìn người chơi mời gọi!
+    desiredYaw = Math.sin(G.t * 0.9) > 0.45 ? Math.atan2(G.p.x - desiredX, G.p.z - desiredZ) : Math.atan2(dirX, dirZ);
+  } else {
+    const rx = Math.cos(G.p.yaw), rz = -Math.sin(G.p.yaw);
+    desiredX = G.p.x + rx * 1.15 - Math.sin(G.p.yaw) * 0.35;
+    desiredZ = G.p.z + rz * 1.15 - Math.cos(G.p.yaw) * 0.35;
+    desiredY = G.p.y + 1.92 + Math.sin(G.t * 3.2) * 0.18;
+    desiredYaw = G.p.yaw;
+  }
+  const gk = 1 - Math.exp(-dt * (guideState.pulseT > 0 ? 7.5 : 4.2));
+  guideState.x = lerp(guideState.x, desiredX, gk);
+  guideState.y = lerp(guideState.y, desiredY, gk);
+  guideState.z = lerp(guideState.z, desiredZ, gk);
+  guideState.yaw = lerpAngle(guideState.yaw, desiredYaw, dt * 6);
+  guideCompanion.position.set(guideState.x, guideState.y, guideState.z);
+  guideCompanion.rotation.y = guideState.yaw;
+
+  const cu = guideCompanion.userData;
+  if (cu) {
+    const fl = Math.sin(G.t * 15) * 0.58;
+    cu.wingL.rotation.y = -0.35 + fl;
+    cu.wingR.rotation.y = 0.35 - fl;
+    cu.halo.rotation.z = G.t * 2.4;
+    cu.starCore.rotation.y = G.t * 3.5;
+    cu.scarf.rotation.x = 0.5 + Math.sin(G.t * 6.2) * 0.22;
+  }
+  guideState.sparkleT -= dt;
+  if (guideState.sparkleT <= 0) {
+    guideState.sparkleT = guideState.pulseT > 0 ? 0.08 : 0.26;
+    burst(guideState.x, guideState.y + 0.1, guideState.z, tgt?.color || 0xffe066, 1, 1.3);
+  }
+
+  // 2) Tia Sáng Dẫn Đường 3D uốn lượn theo địa hình về phía mục tiêu (0-GC in-place buffer update!)
+  if (tgt && dist > 4.2) {
+    guideBeam.visible = true;
+    const segs = guideBeam.userData.segments;
+    const posAttr = guideBeam.geometry.attributes.position;
+    const len = Math.min(dist - 1.2, guideState.pulseT > 0 ? 32 : 24);
+    const startOff = 1.65;
+    const halfW = guideState.pulseT > 0 ? 0.44 : 0.30;
+    const px0 = -dirZ, pz0 = dirX; // vector vuông góc ngang mặt đất
+    for (let i = 0; i <= segs; i++) {
+      const u = i / segs;
+      const dAlong = startOff + u * Math.max(2, len - startOff);
+      const sway = Math.sin(u * Math.PI) * Math.sin(G.t * 1.6 - u * 3.2) * 0.48;
+      const cx = G.p.x + dirX * dAlong + px0 * sway;
+      const cz = G.p.z + dirZ * dAlong + pz0 * sway;
+      const cy = getWalkHeight(cx, cz) + 0.78 + Math.sin(u * Math.PI) * 0.62;
+      const wScale = halfW * (0.65 + 0.45 * Math.sin(u * Math.PI));
+      posAttr.setXYZ(i * 2,     cx - px0 * wScale, cy, cz - pz0 * wScale);
+      posAttr.setXYZ(i * 2 + 1, cx + px0 * wScale, cy, cz + pz0 * wScale);
+    }
+    posAttr.needsUpdate = true;
+    const bm = guideBeam.userData.mat;
+    bm.uniforms.uTime.value = G.t;
+    bm.uniforms.uPulse.value = clamp(guideState.pulseT / 1.65, 0, 1);
+    bm.uniforms.uColorA.value.setHex(tgt.color || 0xffe066);
+  } else {
+    guideBeam.visible = false;
+  }
+
+  // 3) Cột Sáng Mục Tiêu 3D tại tọa độ đích
+  if (tgt && dist > 3.5) {
+    guideBeacon.visible = true;
+    const by = getHeight(tgt.x, tgt.z);
+    guideBeacon.position.set(tgt.x, by, tgt.z);
+    const bu = guideBeacon.userData;
+    bu.colMat.uniforms.uTime.value = G.t;
+    bu.colMat.uniforms.uColor.value.setHex(tgt.color || 0xffe066);
+    bu.diamond.rotation.y = G.t * 2.4;
+    bu.diamond.position.y = 4.4 + Math.sin(G.t * 3.2) * 0.45;
+    bu.ring.scale.setScalar(1 + Math.sin(G.t * 4) * 0.14);
+  } else {
+    guideBeacon.visible = false;
+  }
+
+  // 4) Ghim Mục Tiêu Nổi trên Màn Hình (#quest-marker) — tự bám mép màn hình nếu mục tiêu sau lưng!
+  if (marker && tgt && dist > 3.2) {
+    const ty = getHeight(tgt.x, tgt.z) + 4.4;
+    guideProjVec.set(tgt.x, ty, tgt.z).project(camera);
+    const behind = guideProjVec.z > 1;
+    let sx = (guideProjVec.x * 0.5 + 0.5) * innerWidth;
+    let sy = (-guideProjVec.y * 0.5 + 0.5) * innerHeight;
+    if (behind) { sx = innerWidth - sx; sy = innerHeight - 90; }
+    const padX = 76, padTop = 76, padBot = 98;
+    const clamped = behind || sx < padX || sx > innerWidth - padX || sy < padTop || sy > innerHeight - padBot;
+    sx = clamp(sx, padX, innerWidth - padX);
+    sy = clamp(sy, padTop, innerHeight - padBot);
+    marker.classList.remove('hidden');
+    marker.classList.toggle('edge', clamped);
+    marker.style.left = `${sx}px`;
+    marker.style.top = `${sy}px`;
+    const icoEl = marker.querySelector('.qm-ico');
+    if (icoEl) icoEl.textContent = !clamped ? '◆' : sx <= padX + 2 ? '◀' : sx >= innerWidth - padX - 2 ? '▶' : sy <= padTop + 2 ? '▲' : '▼';
+    const dEl = $('#qm-dist'), lEl = $('#qm-lbl');
+    if (dEl) dEl.textContent = `${Math.round(dist)}m`;
+    if (lEl) lEl.textContent = tgt.label;
+  } else if (marker) {
+    marker.classList.add('hidden');
+  }
+}
+
 /* ----- World Interactions ----- */
 function getNearestInteract() {
   const px = G.p.x, pz = G.p.z;
@@ -1742,6 +1985,8 @@ function saveGame(immediate = false) {
 
 function applyAccountData(bundle) {
   initParty();
+  guideState.lastAct = 0;
+  guideState.x = 1.2; guideState.y = 8.8; guideState.z = 42.5;
   const d = bundle?.saveData;
   const prof = bundle?.profile;
   const mw = bundle?.world;
@@ -1997,6 +2242,7 @@ const UI = createUI({
   applyBuildPreset, saveBuildLoadout, loadBuildLoadout,
   startWorldEvent, cancelLiveEvent, claimEventMilestone, buyEventShopItem,
   getLiveEvent: () => liveEvent,
+  getGuideTarget,
   replayStoryAct: (act) => {
     if (!act) return;
     UI.playStoryScene(`${act.chapter} · ${act.title}`, act.introLines, () => {});
@@ -2869,6 +3115,9 @@ function initThree() {
   envTex = bakeSkyEnv(renderer, sky); scene.environment = envTex;
   world = buildOpenWorld(scene, tex);
   initParticlePool();
+  guideCompanion = makeGuideCompanion(); guideCompanion.visible = false; scene.add(guideCompanion);
+  guideBeam = makeQuestGuidingBeam(28); guideBeam.visible = false; scene.add(guideBeam);
+  guideBeacon = makeQuestBeacon(); scene.add(guideBeacon);
   chunkStreamer = createChunkStreamer(scene, tex, world);
   skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
   fieldLight = new THREE.PointLight(0xffffff, 0, 30); scene.add(fieldLight);
@@ -2934,6 +3183,7 @@ function bindEvents() {
     else if (k === 'e') { if (G.p.stunT <= 0) { eHold.active = true; eHold.t = 0; } }
     else if (k === 'q') useSkillQ();
     else if (k === 'v') useCraftedSkill();
+    else if (k === 'g') triggerQuestGuidePulse();
     else if (k === '1' || k === '2' || k === '3' || k === '4') switchHero(+k - 1);
     else if (k === 'f') { if (G.interact) G.interact.fn(); else normalAttack(); }
     else if (k === 'm') UI.openPanel('map'); else if (k === 'c') UI.openPanel('char');
@@ -3014,6 +3264,8 @@ function bindEvents() {
   const vBtn = $('#btn-v'); if (vBtn) vBtn.onclick = useCraftedSkill;
   const pChip = $('#power-chip'); if (pChip) pChip.onclick = () => UI.openPanel('char');
   const evCancel = $('#ev-ban-cancel'); if (evCancel) evCancel.onclick = cancelLiveEvent;
+  const gPulse = $('#btn-guide-pulse'); if (gPulse) gPulse.onclick = triggerQuestGuidePulse;
+  const gTog = $('#btn-guide-toggle'); if (gTog) gTog.onclick = toggleQuestGuide;
   $('#btn-jmp').onclick = handleJumpOrGlide;
   $('#btn-spr').onclick = triggerDash;
   const blkEl = $('#btn-blk');
@@ -3070,7 +3322,7 @@ function frame(now) {
     const rad = G.quality === 'ultra' ? 3 : (G.quality === 'low' || G.quality === 'smooth') ? 1 : 2;
     chunkStreamer.update(G.p.x, G.p.z, G.t, rad, { flags: G.flags, spawnOuterEnemy: (tp, ex, ez, ck) => spawnEnemyInstance(tp, ex, ez, ck), despawnChunkEnemies });
   }
-  updateSky(dt); updateFX(dt, dt0); updateCamera(dt0);
+  updateSky(dt); updateFX(dt, dt0); updateCamera(dt0); updateQuestGuide(dt0);
   // Cập nhật ShadowMap ở 30Hz (mỗi 2 khung hình -> giảm 50% tải bóng GPU!)
   if (renderer.shadowMap.enabled && (perfFrame % 2 === 0)) renderer.shadowMap.needsUpdate = true;
   applyCamPost(gradingPass, bloomPass, 0.18);

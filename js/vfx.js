@@ -964,3 +964,143 @@ export function makeStunHalo() {
   g.visible = false;
   return g;
 }
+
+/* ===== BẠN ĐỒNG HÀNH DẪN ĐƯỜNG 3D (TINH LINH SAO · LYRA), TIA SÁNG DẪN ĐƯỜNG & CỘT SÁNG MỤC TIÊU ===== */
+export function makeGuideCompanion() {
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+
+  // Thân áo choàng tinh linh hình giọt sao phát sáng vàng-ngọc (sắc nét anime, không nhựa!)
+  const cloakMat = new THREE.MeshToonMaterial({ color: 0xfff3d4, emissive: 0x524018, emissiveIntensity: 0.35 });
+  const trimMat = new THREE.MeshBasicMaterial({ color: 0x6ef8e2 });
+  const goldMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.44, 10), cloakMat);
+  cloak.position.y = 0.04;
+  const hem = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.022, 6, 16), trimMat);
+  hem.rotation.x = Math.PI / 2; hem.position.y = -0.16;
+
+  // Đầu tròn nhỏ nhắn + mái tóc xanh-vàng + đôi mắt anime phát sáng + vương miện hào quang!
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.175, 14, 12), new THREE.MeshToonMaterial({ color: 0xffe9dc }));
+  head.position.y = 0.36;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.19, 14, 12, 0, TAU, 0, Math.PI * 0.62), new THREE.MeshToonMaterial({ color: 0x8ef2ff, emissive: 0x226878, emissiveIntensity: 0.32 }));
+  hair.position.set(0, 0.39, -0.02); hair.rotation.x = -0.32;
+  const eyeM = new THREE.MeshBasicMaterial({ color: 0x1e2c52 });
+  const eyeHi = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  [-0.062, 0.062].forEach((ex) => {
+    const e = new THREE.Mesh(new THREE.CircleGeometry(0.032, 10), eyeM);
+    e.position.set(ex, 0.36, 0.168); e.rotation.y = ex > 0 ? 0.25 : -0.25;
+    const h = new THREE.Mesh(new THREE.CircleGeometry(0.011, 6), eyeHi);
+    h.position.set(ex + 0.008, 0.372, 0.172);
+    body.add(e, h);
+  });
+  // Vòng hào quang sao vàng lơ lửng trên đầu Lyra
+  const halo = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.018, 6, 20), goldMat);
+  halo.rotation.x = Math.PI / 2; halo.position.y = 0.64;
+  const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.065, 0), goldMat);
+  starCore.position.set(0, 0.64, 0.16);
+
+  // Đôi cánh tinh linh pha lê vỗ nhịp nhàng
+  const wSh = new THREE.Shape();
+  wSh.moveTo(0, 0); wSh.lineTo(0.36, 0.22); wSh.lineTo(0.46, 0.02); wSh.lineTo(0.24, -0.18); wSh.closePath();
+  const wGeo = new THREE.ShapeGeometry(wSh);
+  const wMat = new THREE.MeshBasicMaterial({ color: 0x8ef8ff, transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false });
+  const wingL = new THREE.Group(); wingL.position.set(-0.08, 0.18, -0.12);
+  const wMeshL = new THREE.Mesh(wGeo, wMat); wMeshL.scale.x = -1; wingL.add(wMeshL);
+  const wingR = new THREE.Group(); wingR.position.set(0.08, 0.18, -0.12);
+  wingR.add(new THREE.Mesh(wGeo, wMat));
+
+  // Dải khăn sao bay phía sau + vòng bụi sao nhỏ
+  const scarf = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.42), new THREE.MeshBasicMaterial({ color: 0xffe47a, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+  scarf.position.set(0, 0.08, -0.22); scarf.rotation.x = 0.55;
+
+  body.add(cloak, hem, head, hair, halo, starCore, wingL, wingR, scarf);
+  g.userData = { body, wingL, wingR, halo, starCore, scarf };
+  return g;
+}
+
+/* Tia sáng dẫn đường 3D dạng dải lụa năng lượng có mũi tên chảy sáng về mục tiêu nhiệm vụ! */
+export function makeQuestGuidingBeam(segments = 28) {
+  const verts = (segments + 1) * 2;
+  const pos = new Float32Array(verts * 3);
+  const uvs = new Float32Array(verts * 2);
+  const indices = [];
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments;
+    uvs[i * 4 + 0] = u; uvs[i * 4 + 1] = 0;
+    uvs[i * 4 + 2] = u; uvs[i * 4 + 3] = 1;
+    if (i < segments) {
+      const a = i * 2, b = a + 1, c = a + 2, d = a + 3;
+      indices.push(a, b, c, b, d, c);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: {
+      uTime: { value: 0 },
+      uPulse: { value: 0 },
+      uColorA: { value: new THREE.Color(0xffe066) },
+      uColorB: { value: new THREE.Color(0x62f7e8) },
+    },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime, uPulse; uniform vec3 uColorA, uColorB; varying vec2 vUv;
+      void main() {
+        float edge = abs(vUv.y - 0.5) * 2.0;
+        float core = smoothstep(1.0, 0.15, edge);
+        float rim = smoothstep(0.96, 0.72, edge) * smoothstep(0.45, 0.78, edge);
+        // Mũi tên dẫn đường >>> trượt liên tục từ người chơi hướng về mục tiêu!
+        float chev = fract(vUv.x * 9.0 - uTime * 2.4 + abs(vUv.y - 0.5) * 1.15);
+        float arrow = smoothstep(0.26, 0.06, abs(chev - 0.5));
+        float wave = 0.65 + 0.35 * sin(vUv.x * 16.0 - uTime * 5.0);
+        float ends = smoothstep(0.0, 0.08, vUv.x) * smoothstep(1.0, 0.80, vUv.x);
+        // Sóng xung kích vàng sáng rực chạy dọc tia sáng khi người chơi bấm [G]!
+        float pulsePos = 1.0 - clamp(uPulse, 0.0, 1.0);
+        float pulseGlow = uPulse > 0.01 ? smoothstep(0.22, 0.0, abs(vUv.x - pulsePos)) * 1.4 : 0.0;
+        vec3 base = mix(uColorA, uColorB, clamp(vUv.x * 0.7 + edge * 0.4, 0.0, 1.0));
+        vec3 col = mix(base * 0.65, vec3(1.0, 0.99, 0.90) * 1.35, clamp(arrow * 0.75 + pulseGlow + rim * 0.45, 0.0, 1.0));
+        float alpha = ends * clamp(core * (0.28 + arrow * 0.62 + pulseGlow * 0.8) * wave + rim * 0.35, 0.0, 0.92);
+        if (alpha < 0.03) discard;
+        gl_FragColor = vec4(col, alpha);
+      }
+    `,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.userData = { segments, mat };
+  return mesh;
+}
+
+/* Cột sáng & Ngôi sao dẫn đường 3D đánh dấu điểm đến nhiệm vụ ở xa! */
+export function makeQuestBeacon() {
+  const g = new THREE.Group();
+  const colMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uColor: { value: new THREE.Color(0xffe066) } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime; uniform vec3 uColor; varying vec2 vUv;
+      void main() {
+        float bands = 0.65 + 0.35 * sin(vUv.y * 22.0 - uTime * 5.2);
+        float fade = smoothstep(0.0, 0.08, vUv.y) * smoothstep(1.0, 0.15, vUv.y);
+        vec3 col = mix(uColor, vec3(1.0, 0.99, 0.92), smoothstep(0.5, 0.95, bands) * 0.5);
+        gl_FragColor = vec4(col * 1.25, fade * bands * 0.42);
+      }
+    `,
+  });
+  const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.95, 34, 12, 1, true), colMat);
+  beam.position.y = 17;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.45, 24), new THREE.MeshBasicMaterial({ color: 0xffe066, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.25;
+  const diamond = new THREE.Mesh(new THREE.OctahedronGeometry(0.62, 0), new THREE.MeshBasicMaterial({ color: 0xffe878 }));
+  diamond.position.y = 4.5;
+  g.add(beam, ring, diamond);
+  g.userData = { colMat, ring, diamond };
+  g.visible = false;
+  return g;
+}
