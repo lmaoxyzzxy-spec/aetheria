@@ -417,13 +417,15 @@ export function createAnimeGradingPass() {
       uFlashCol: { value: new THREE.Color(0xffffff) },
       uDark: { value: 0.0 },
       uLowTap: { value: 0.0 },
+      uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+      uSharp: { value: 0.42 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tDiffuse;
-      uniform float uSat, uContrast, uVignette, uSunVis, uAberr, uRadial, uTintAmt, uFlash, uDark, uLowTap;
+      uniform float uSat, uContrast, uVignette, uSunVis, uAberr, uRadial, uTintAmt, uFlash, uDark, uLowTap, uSharp;
       uniform vec3 uTint, uFlashCol;
-      uniform vec2 uSunScreen;
+      uniform vec2 uSunScreen, uTexel;
       varying vec2 vUv;
       void main() {
         vec2 cen = vUv - 0.5;
@@ -447,7 +449,17 @@ export function createAnimeGradingPass() {
           }
           col = acc / wsum;
         } else {
-          col = texture2D(tDiffuse, vUv).rgb;
+          // Contrast-Adaptive Sharpening (CAS 4-tap) — sắc nét từng cạnh tinh thể, tia sét & nhát chém mà không tốn thêm pass!
+          vec3 c = texture2D(tDiffuse, vUv).rgb;
+          vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uTexel.y)).rgb;
+          vec3 s = texture2D(tDiffuse, vUv - vec2(0.0, uTexel.y)).rgb;
+          vec3 e = texture2D(tDiffuse, vUv + vec2(uTexel.x, 0.0)).rgb;
+          vec3 w = texture2D(tDiffuse, vUv - vec2(uTexel.x, 0.0)).rgb;
+          vec3 mn = min(c, min(min(n, s), min(e, w)));
+          vec3 mx = max(c, max(max(n, s), max(e, w)));
+          vec3 lap = c * 4.0 - (n + s + e + w);
+          // Clamp nhẹ theo cục bộ để tránh viền giả (ringing)
+          col = clamp(c + lap * (uSharp * 0.28), mn * 0.92, mx * 1.08);
         }
         // Elemental color grade wash + crisp highlight-weighted flash + spotlight burst dimming!
         if (uTintAmt > 0.002) {
