@@ -8,8 +8,39 @@ const skinMat = new THREE.MeshBasicMaterial({ color: 0xffdfbe });
 const blushMat = new THREE.MeshBasicMaterial({ color: 0xf48b94, transparent: true, opacity: 0.42, side: THREE.DoubleSide, depthWrite: false });
 const mouthMat = new THREE.MeshBasicMaterial({ color: 0xa45452, side: THREE.DoubleSide });
 const eyeDark = new THREE.MeshBasicMaterial({ color: 0x1c1b2c });
-let globalWingTex = null;
-export function setModelTextures(tex) { globalWingTex = tex.wingTex || null; }
+let globalWingTex = null, globalShadowTex = null;
+export function setModelTextures(tex) {
+  globalWingTex = tex.wingTex || null;
+  globalShadowTex = tex.shadowBlobTex || null;
+}
+
+function addContactShadow(parent, radius = 0.72) {
+  if (!globalShadowTex) return;
+  const sm = new THREE.Mesh(
+    new THREE.PlaneGeometry(radius * 2, radius * 2),
+    new THREE.MeshBasicMaterial({ map: globalShadowTex, transparent: true, depthWrite: false, opacity: 0.85 })
+  );
+  sm.rotation.x = -Math.PI / 2; sm.position.y = 0.04;
+  parent.add(sm);
+}
+
+/* Tạo đầu anime thon cằm (egg-jaw chin taper thay vì quả cầu tròn xoe!) */
+function makeAnimeHeadGeo() {
+  const geo = new THREE.SphereGeometry(0.268, 26, 20);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    if (y < 0) {
+      const k = Math.min(1, -y / 0.268);
+      x *= 1.0 - k * 0.28; // narrower sculpted anime jaw!
+      z *= 1.0 - k * 0.14;
+      y -= k * 0.025;      // gentle cute chin point
+    }
+    pos.setXYZ(i, x * 0.96, y * 1.02, z * 0.95);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
 
 /* Tạo lọn tóc cong thon mượt (TubeGeometry thu nhỏ dần về ngọn thay cho hình nón góc cạnh!) */
 function makeHairLock(points, baseR, segs, mat, wideX = 1.0, flatZ = 1.0) {
@@ -123,23 +154,30 @@ export function createAnimeHero(heroId) {
   vision.position.set(0.25, 0.97, 0.16); body.add(vision);
   const vRim = new THREE.Mesh(new THREE.TorusGeometry(0.105, 0.016, 6, 14), goldM); vRim.position.copy(vision.position); body.add(vRim);
 
-  // Đầu anime thanh thoát + Mắt vẽ 128px + Lông mày + Mũi nhẹ + Miệng cười + Tóc lọn cong mượt!
+  // Đầu anime thon cằm + Mắt vẽ 256px + Lông mày + Má hồng + Miệng cười + Tóc lọn cong mượt!
   const headG = new THREE.Group(); headG.position.set(0, 1.88, 0);
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.265, 22, 18), skinMat);
-  head.scale.set(0.95, 1.03, 0.94); head.castShadow = true; addOutline(head, 1.028, 0x4b332c); headG.add(head);
+  const head = new THREE.Mesh(makeAnimeHeadGeo(), skinMat);
+  head.castShadow = true; addOutline(head, 1.026, 0x4e352e); headG.add(head);
 
   const eyeTex = makeAnimeEyeTex(elHex);
   const eyeMat = new THREE.MeshBasicMaterial({ map: eyeTex, transparent: true, depthTest: true, side: THREE.DoubleSide });
   [-0.088, 0.088].forEach((ex) => {
     const ep = new THREE.Mesh(new THREE.PlaneGeometry(0.118, 0.122), eyeMat);
-    ep.position.set(ex, -0.01, 0.256); ep.rotation.y = ex > 0 ? 0.24 : -0.24; headG.add(ep);
+    ep.position.set(ex, -0.015, 0.258); ep.rotation.y = ex > 0 ? 0.24 : -0.24; headG.add(ep);
   });
-  [-0.13, 0.13].forEach((bx) => {
+  const browM = new THREE.MeshBasicMaterial({ color: 0x5c3c2e, side: THREE.DoubleSide });
+  [-0.092, 0.092].forEach((bx) => {
+    const br = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.012), browM);
+    br.position.set(bx, 0.068, 0.264); br.rotation.y = bx > 0 ? 0.22 : -0.22; br.rotation.z = bx > 0 ? -0.10 : 0.10; headG.add(br);
+  });
+  [-0.128, 0.128].forEach((bx) => {
     const bl = new THREE.Mesh(new THREE.CircleGeometry(0.032, 10), blushMat);
-    bl.scale.set(1.45, 0.62, 1); bl.position.set(bx, -0.072, 0.246); bl.rotation.y = bx > 0 ? 0.34 : -0.34; headG.add(bl);
+    bl.scale.set(1.45, 0.62, 1); bl.position.set(bx, -0.076, 0.248); bl.rotation.y = bx > 0 ? 0.34 : -0.34; headG.add(bl);
   });
-  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.005, 6, 12, Math.PI * 0.8), mouthMat);
-  mouth.position.set(0, -0.105, 0.242); mouth.rotation.z = Math.PI * 1.1; headG.add(mouth);
+  const noseDot = new THREE.Mesh(new THREE.CircleGeometry(0.008, 6), new THREE.MeshBasicMaterial({ color: 0xc9927a }));
+  noseDot.position.set(0, -0.055, 0.254); headG.add(noseDot);
+  const mouth = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.005, 6, 12, Math.PI * 0.8), mouthMat);
+  mouth.position.set(0, -0.108, 0.242); mouth.rotation.z = Math.PI * 1.1; headG.add(mouth);
 
   // Vòm tóc mượt phủ kín sau gáy & đỉnh đầu (màu no nê, KHÔNG loé sáng bạc!)
   const hairCap = new THREE.Mesh(new THREE.SphereGeometry(0.284, 24, 18, 0, TAU, 0, Math.PI * 0.68), hairM);
@@ -147,13 +185,13 @@ export function createAnimeHero(heroId) {
   const hairBack = new THREE.Mesh(new THREE.SphereGeometry(0.268, 20, 14), hairM);
   hairBack.scale.set(1.02, 0.96, 0.86); hairBack.position.set(0, -0.04, -0.09); headG.add(hairBack);
 
-  // 5 dải tóc mái rộng dẹt mịn (không rãnh sọc!) rủ vừa đủ để lộ lông mày & đôi mắt sáng
+  // 5 dải tóc mái rộng dẹt mịn rủ cao vừa phải để lộ nhẹ lông mày & đôi mắt lấp lánh (gốc giấu gọn trong hairCap!)
   for (let i = -2; i <= 2; i++) {
     const x = i * 0.088;
-    const tipY = i === 0 ? 0.08 : Math.abs(i) === 1 ? 0.095 : 0.085;
+    const tipY = i === 0 ? 0.098 : Math.abs(i) === 1 ? 0.118 : 0.092;
     headG.add(makeHairLock([
-      [x * 0.65, 0.275, 0.06],
-      [x * 0.96, 0.20, 0.232 - Math.abs(i) * 0.015],
+      [x * 0.65, 0.22, 0.10],
+      [x * 0.96, 0.19, 0.232 - Math.abs(i) * 0.015],
       [x * 1.02, tipY, 0.266 - Math.abs(i) * 0.022],
     ], 0.056, 6, hairM, 1.35, 0.56));
   }
@@ -222,6 +260,7 @@ export function createAnimeHero(heroId) {
     const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), goldM); pommel.position.y = big ? -0.36 : -0.25; weapon.add(pommel);
     const guard = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.56 : 0.34, 0.055, 0.075), goldM); guard.position.y = 0.10; weapon.add(guard);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.23 : 0.12, big ? 1.75 : 1.22, 0.052), bladeM); blade.position.y = big ? 0.98 : 0.72; blade.castShadow = true; weapon.add(blade);
+    const fuller = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.06 : 0.032, big ? 1.48 : 0.98, 0.06), new THREE.MeshBasicMaterial({ color: elHex })); fuller.position.y = big ? 0.98 : 0.72; weapon.add(fuller);
     const tip = new THREE.Mesh(new THREE.ConeGeometry(big ? 0.162 : 0.086, big ? 0.42 : 0.30, 4), bladeM); tip.position.y = big ? 2.06 : 1.48; tip.rotation.y = Math.PI / 4; tip.scale.set(1, 1, 0.42); weapon.add(tip);
     armR.add(weapon);
   } else if (def.wType === 'bow') {
@@ -248,6 +287,7 @@ export function createAnimeHero(heroId) {
   const glider = makeGlider(elHex); glider.position.set(0, 1.48, -0.22); body.add(glider);
   const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf5c452, transparent: true, opacity: 0.24, side: THREE.DoubleSide, wireframe: true }));
   shieldDome.position.y = 1.15; shieldDome.visible = false; root.add(shieldDome);
+  addContactShadow(root, 0.72);
 
   return { root, body, legL, legR, armL, armR, cape, weapon, orb, glider, vision, shieldDome };
 }
@@ -293,6 +333,7 @@ export function createNpcModel(id) {
   const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.24, 1.0, 12), makeAnimeCharMat(col)); body.position.y = 0.9; body.castShadow = true; root.add(body);
   const head = new THREE.Mesh(new THREE.SphereGeometry(0.27, 16, 14), skinMat); head.position.y = 1.72; addOutline(head, 1.03, 0x4b332c); root.add(head);
   const hat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.46, 12), makeAnimeCharMat(id === 'chef' ? 0xffffff : 0x2e4c80)); hat.position.y = 2.15; root.add(hat);
+  addContactShadow(root, 0.65);
   return root;
 }
 
@@ -334,10 +375,16 @@ export function createEnemyModel(type, el) {
     const head = new THREE.Mesh(new THREE.ConeGeometry(1.05, 2.4, 8), scaleM); head.rotation.x = Math.PI / 2; head.position.set(0, 5.1, 3.2); head.castShadow = true; body.add(head);
     [-0.4, 0.4].forEach((ex) => { const e = new THREE.Mesh(new THREE.SphereGeometry(0.18, 6, 6), new THREE.MeshBasicMaterial({ color: 0x7df7ff })); e.position.set(ex, 5.3, 3.55); body.add(e); });
     const spike = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), crystalM); spike.position.set(0, 5.8, -0.5); body.add(spike);
-    const wingG = (side) => { const wg = new THREE.Group(); wg.position.set(side * 1.15, 4.9, 0.2); const wm = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.16, 2.8), makeAnimeCharMat(0x6ec0f5, { em: 0x6c42b8, ei: 0.2, rim: 0xffffff })); wm.position.x = side * 2.8; wm.castShadow = true; wg.add(wm); return wg; };
+    const wingG = (side) => {
+      const wg = new THREE.Group(); wg.position.set(side * 1.15, 4.9, 0.2);
+      const ws = new THREE.Shape(); ws.moveTo(0, 0); ws.lineTo(side * 5.8, 1.4); ws.quadraticCurveTo(side * 4.2, -1.6, side * 1.8, -1.4); ws.lineTo(0, -1.8);
+      const wm = new THREE.Mesh(new THREE.ShapeGeometry(ws), makeAnimeCharMat(0x52b8f5, { side: THREE.DoubleSide, em: 0x5c38b0, ei: 0.24, rim: 0xaef6ff }));
+      wm.rotation.x = -Math.PI / 2; wm.castShadow = true; wg.add(wm); return wg;
+    };
     parts.wingL = wingG(-1); parts.wingR = wingG(1); body.add(parts.wingL, parts.wingR);
     parts.tail = new THREE.Mesh(new THREE.ConeGeometry(0.8, 3.4, 7), scaleM); parts.tail.rotation.x = -Math.PI / 2; parts.tail.position.set(0, 4.0, -3.5); body.add(parts.tail);
   }
+  addContactShadow(root, type === 'boss' ? 4.2 : type === 'ruin_guard' ? 1.8 : 0.9);
   return parts;
 }
 
