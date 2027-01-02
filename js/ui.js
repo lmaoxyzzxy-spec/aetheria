@@ -4,6 +4,8 @@ import { BANNERS, executeWish } from './wish.js';
 import { $, el, ico, clamp, TAU } from './core.js';
 import { WORLD_SIZE, WORLD_HALF, STATUE, CITY, ISLE, CRAG, SNOW, VOID, getHeight, getZone, WATER_Y } from './world.js';
 import { SFX } from './audio.js';
+import { CLOUD } from './cloud.js';
+import { STORY_ACTS, SIDE_STORIES, getActiveStoryAct } from './story.js';
 
 export function createUI(api) {
   const { G, getWorld, getHeroDef, switchHero, swapPartySlot, teleportTo, levelUpHero, upgradeTalent, equipWeapon, buyShopItem, claimMail, cookItem, useFood, questProg, saveGame, applyQuality, setClock, recalcHero } = api;
@@ -88,9 +90,21 @@ export function createUI(api) {
       $('#boss-sub').textContent = `Cấp 20 · ${Math.ceil(G.boss.hp)} / ${Math.ceil(G.boss.maxHp)}`;
     } else bb.classList.add('hidden');
 
-    const q = QUESTS.find((qq) => !G.qDone[qq.id]);
-    if (q) $('#tracker').innerHTML = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
-    else $('#tracker').innerHTML = `<div class="tq ok">Hoàn tất mọi nhiệm vụ chính!</div><div>Khám phá vô tận &amp; Cầu Nguyện.</div>`;
+    const act = getActiveStoryAct(G.story);
+    if (act) {
+      const distM = Math.round(Math.hypot(G.p.x - act.target.x, G.p.z - act.target.z));
+      $('#tracker').innerHTML = `<div class="tq">📖 ${act.chapter}: ${act.title}</div><div>${act.objective}</div><div style="color:#8cf7e0;font-weight:700;margin-top:2px">📍 ${act.target.label} · cách ${distM}m</div>`;
+    } else {
+      const q = QUESTS.find((qq) => !G.qDone[qq.id]);
+      if (q) $('#tracker').innerHTML = `<div class="tq">${q.name}</div><div>${questProg(q.id)}/${q.goal} · ${q.hint}</div>`;
+      else $('#tracker').innerHTML = `<div class="tq ok">🏆 Đã hoàn thành toàn bộ 6 Chương Cốt Truyện!</div><div>Khám phá vô tận &amp; Co-Op cùng bạn bè (F2).</div>`;
+    }
+    const ac = $('#account-chip');
+    if (ac && CLOUD.profile) {
+      const st = CLOUD.saving ? '☁ Đang lưu…' : '☁ Đã lưu Cloud';
+      const role = CLOUD.isGuest ? `Khách tại ${CLOUD.activeWorld?.world_name || 'Thế Giới bạn'}` : `UID ${CLOUD.profile.world_uid} · Mã ${CLOUD.profile.invite_code}`;
+      ac.textContent = `${role} · ${st}`;
+    }
     const cs = api.getChunkStats ? api.getChunkStats() : { totalLoaded: 25 };
     const cc = $('#coord-chip'); if (cc) cc.textContent = `${Math.round(G.p.x)}m, ${Math.round(G.p.z)}m · ${cs.totalLoaded} chunk`;
     const cmb = $('#combo-chip');
@@ -168,6 +182,7 @@ export function createUI(api) {
     else if (curPanel === 'map') renderMap();
     else if (curPanel === 'wish') renderWish();
     else if (curPanel === 'cook') renderCook();
+    else if (curPanel === 'coop') renderCoop();
     else if (curPanel === 'pause') renderPause();
     else if (curPanel === 'help') renderHelp();
     const cb = $panel.querySelector('[data-close]'); if (cb) cb.onclick = closePanel;
@@ -189,14 +204,10 @@ export function createUI(api) {
       </div>`;
     }).join('');
     $panel.innerHTML = `<div class="win">${head('team', `Thiết Lập Đội Hình (${G.roster.length}/8 Nhân vật đã mở)`)}
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
-        <span style="font-size:12px;color:var(--gold2)">Đội hình đang xuất trận (phím 1–4):</span>
-        ${G.roster.length < 8 && api.unlockAllTrial ? `<button class="btn-gold" id="btn-trial8" style="padding:5px 12px;font-size:11.5px">✨ Mở thử nhanh cả 8 Tướng</button>` : ''}
-      </div>
+      <div style="font-size:12px;color:var(--gold2);margin-bottom:8px">Đội hình đang xuất trận (phím 1–4):</div>
       <div class="item-grid" style="margin-bottom:14px">${curHtml}</div>
-      <div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Danh sách nhân vật sở hữu (hoặc quay Cầu Nguyện F3 để nâng Cung Mệnh C1–C6!):</div>
+      <div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Hoàn thành Cốt Truyện (Chương I–III) để chiêu mộ Diễm Ly, Băng Dao, Lôi Vân &amp; quay Cầu Nguyện F3 để mở thêm Hải Lam 5★, Nham Quân 5★, Thảo Miên 4★, Phong Vũ 4★!</div>
       <div class="item-grid">${rosterHtml}</div></div>`;
-    const bt8 = $('#btn-trial8'); if (bt8) bt8.onclick = () => { api.unlockAllTrial(); renderPartySetup(); };
     $panel.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => {
       const [id, sl] = b.dataset.sw.split(':'); swapPartySlot(+sl, id); renderPartySetup();
     }));
@@ -253,7 +264,8 @@ export function createUI(api) {
       body = `<div class="constel-list">${def.constels.map((c, idx) => `<div class="c-node ${h.constel >= idx + 1 ? 'on' : ''}"><b style="color:var(--gold2)">C${idx + 1} ${h.constel >= idx + 1 ? '✓' : '🔒'}</b><div>${c}</div></div>`).join('')}</div>`;
     } else if (charTab === 'wp') {
       const avail = G.weapons.filter((w) => w.type === def.wType);
-      body = `<div class="item-grid">${avail.map((w, idx) => `<div class="item-card" style="border-color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#c48aff' : '#7a9ec8'}"><b style="color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#d4a0ff' : '#9cc8ff'}">${w.name} (${w.star}★)</b><div>+${w.atk} ATK · +${Math.round(w.crit * 100)}% Crit</div><div style="color:#bdc7dc;font-size:11px">${w.desc}</div><button class="btn-gold" data-wp="${idx}" ${h.weapon === w ? 'disabled' : ''}>${h.weapon === w ? 'Đang dùng' : 'Trang bị'}</button></div>`).join('')}</div>`;
+      const list = avail.includes(h.weapon) ? avail : [h.weapon, ...avail].filter(Boolean);
+      body = `<div class="item-grid">${list.map((w, idx) => `<div class="item-card" style="border-color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#c48aff' : '#7a9ec8'}"><b style="color:${w.star === 5 ? '#ffd45a' : w.star === 4 ? '#d4a0ff' : '#9cc8ff'}">${w.name} (${w.star}★)</b><div>+${w.atk} ATK · +${Math.round(w.crit * 100)}% Crit</div><div style="color:#bdc7dc;font-size:11px">${w.desc}</div><button class="btn-gold" data-wp="${idx}" ${h.weapon === w ? 'disabled' : ''}>${h.weapon === w ? 'Đang dùng' : 'Trang bị'}</button></div>`).join('')}</div>`;
     } else {
       body = `<div class="art-grid">${ARTIFACT_SLOTS.map((sl) => {
         const a = h.arts[sl.id], rc = a ? (a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff') : '#5d667e';
@@ -409,7 +421,163 @@ export function createUI(api) {
   function renderCook() { $panel.innerHTML = `<div class="win">${head('cook', 'Nồi Nấu Ăn')}${renderCookHtml()}</div>`; $panel.querySelectorAll('[data-cook]').forEach((b) => (b.onclick = () => { cookItem(b.dataset.cook); renderCook(); })); }
 
   function renderQuest() {
-    $panel.innerHTML = `<div class="win">${head('quest', 'Nhật Ký Nhiệm Vụ')}${QUESTS.map((q) => { const done = !!G.qDone[q.id]; return `<div class="q-card ${q.type === 'main' ? 'main' : ''} ${done ? 'done' : ''}"><h4><span>${q.name}</span><span>${done ? '✓ Hoàn thành' : `${questProg(q.id)}/${q.goal}`}</span></h4><div style="font-size:12.5px;color:#dce4f5">${q.desc}</div><div style="font-size:11px;color:var(--gold2);margin-top:4px">Thưởng: ${q.primo} Nguyên Thạch · ${q.mora} Mora · ${q.ar} AR EXP</div></div>`; }).join('')}</div>`;
+    const curAct = G.story?.act || 1;
+    const titleStr = G.story?.title || 'Kẻ Ngoại Lai';
+    const storyHtml = STORY_ACTS.map((a) => {
+      const done = curAct > a.act;
+      const active = curAct === a.act;
+      const locked = curAct < a.act;
+      const stLbl = done ? '✓ Hoàn thành' : active ? '★ Đang diễn ra' : '🔒 Chưa mở';
+      const rw = [];
+      if (a.rewards.primo) rw.push(`${a.rewards.primo}★`);
+      if (a.rewards.mora) rw.push(`${a.rewards.mora} Mora`);
+      if (a.rewards.recruitHero) rw.push(`Chiêu mộ ${getHeroDef(a.rewards.recruitHero).name}`);
+      return `<div class="q-card main ${done ? 'done' : ''}" style="${locked ? 'opacity:.42' : ''}">
+        <h4><span>${a.chapter}: ${a.title}</span><span style="font-size:13px">${stLbl}</span></h4>
+        <div style="font-size:12.5px;color:#dce4f5">${locked ? 'Hoàn thành chương trước để mở khóa.' : a.objective}</div>
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px;flex-wrap:wrap">
+          <span style="font-size:11px;color:var(--gold2)">Thưởng: ${rw.join(' · ')}</span>
+          ${!locked ? `<button class="btn-gold" style="padding:4px 10px;font-size:11px" data-replay="${a.act}">${done ? 'Xem lại cắt cảnh' : 'Xem lại hội thoại'}</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+    const sideHtml = SIDE_STORIES.map((s) => {
+      const done = !!G.story?.sideDone?.[s.id];
+      return `<div class="q-card ${done ? 'done' : ''}"><h4><span>📜 ${s.name}</span><span>${done ? '✓ Hoàn thành' : 'Đang mở'}</span></h4><div style="font-size:12px;color:#dce4f5">${s.desc}</div><div style="font-size:11px;color:#9cf7ab;margin-top:3px">Thưởng: ${s.rewards.primo}★ · ${s.rewards.mora} Mora</div></div>`;
+    }).join('');
+    const extraHtml = QUESTS.map((q) => { const done = !!G.qDone[q.id]; return `<div class="q-card ${done ? 'done' : ''}"><h4><span>${q.name}</span><span>${done ? '✓ Hoàn thành' : `${questProg(q.id)}/${q.goal}`}</span></h4><div style="font-size:12px;color:#dce4f5">${q.desc}</div><div style="font-size:11px;color:var(--gold2);margin-top:3px">Thưởng: ${q.primo}★ · ${q.mora} Mora · ${q.ar} AR EXP</div></div>`; }).join('');
+    $panel.innerHTML = `<div class="win">${head('quest', `Biên Niên Sử Cốt Truyện · Danh hiệu: ${titleStr}`)}
+      <div style="font-size:12.5px;color:var(--gold2);font-weight:700;margin-bottom:8px">📖 CỐT TRUYỆN CHÍNH (6 CHƯƠNG KỊCH TÍNH)</div>
+      ${storyHtml}
+      <div style="font-size:12.5px;color:#9cf7ab;font-weight:700;margin:14px 0 8px">🌿 TRUYỀN THUYẾT PHỤ</div>
+      ${sideHtml}
+      <div style="font-size:12.5px;color:#98e8ff;font-weight:700;margin:14px 0 8px">🧭 NHIỆM VỤ KHÁM PHÁ THẾ GIỚI</div>
+      ${extraHtml}</div>`;
+    $panel.querySelectorAll('[data-replay]').forEach((b) => (b.onclick = () => {
+      const a = STORY_ACTS.find((x) => x.act === +b.dataset.replay);
+      if (a && api.replayStoryAct) { closePanel(); api.replayStoryAct(a); }
+    }));
+  }
+
+  /* ----- Thế Giới Riêng & Mời Bạn Bè Co-Op Online (Phím F2) ----- */
+  async function renderCoop() {
+    const p = CLOUD.profile, mw = CLOUD.myWorld, aw = CLOUD.activeWorld;
+    if (!p || !mw) {
+      $panel.innerHTML = `<div class="win" style="max-width:520px">${head('team', 'Thế Giới Riêng & Co-Op')}<div>Vui lòng đăng nhập tài khoản để dùng Thế Giới riêng và Co-Op trực tuyến.</div></div>`;
+      return;
+    }
+    const members = api.getCoopMembers ? api.getCoopMembers() : [];
+    const shareUrl = `${location.origin}${location.pathname}?join=${mw.invite_code}`;
+    const memHtml = members.length
+      ? members.map((m) => `<div class="talent-row"><div><b style="color:${m.isHost ? '#ffe27a' : '#7ef7cc'}">${m.name} ${m.isHost ? '(Chủ thế giới)' : ''}</b><div style="font-size:11px;color:#bfd2f0">ID: ${m.gameId || '—'} · AR ${m.ar || 1}</div></div>${(!CLOUD.isGuest && m.userId !== p.user_id) ? `<button class="inv-no" data-kick="${m.userId}">Mời ra</button>` : ''}</div>`).join('')
+      : '<div style="font-size:12px;color:#aebcd6">Đang đồng bộ danh sách người chơi…</div>';
+
+    $panel.innerHTML = `<div class="win">${head('team', 'Thế Giới Riêng & Co-Op Trực Tuyến (F2)')}
+      <div class="coop-grid">
+        <div class="coop-box">
+          <b style="color:var(--gold2);font-size:15px">🌍 Thế Giới Riêng Của Bạn</b>
+          <div style="font-size:12px;color:#d6e4ff">Chủ nhân: <b>${p.display_name}</b> · ID: <b>${p.game_id}</b> · UID: <b>${p.world_uid}</b></div>
+          <div class="coop-code" id="my-inv-code">${mw.invite_code}</div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button class="btn-gold" id="cp-code">Sao chép Mã Mời</button>
+            <button class="btn-gold" id="cp-link" style="background:linear-gradient(180deg,#8cf7e0,#38b89a);color:#06241c">Sao chép Link Mời Bạn</button>
+          </div>
+          <div class="opt" style="font-size:12.5px;margin-top:4px">
+            <span>Tên thế giới</span>
+            <div style="display:flex;gap:6px"><input id="w-name-in" class="coop-in" style="width:170px" value="${mw.world_name.replace(/"/g, '&quot;')}"><button class="btn-gold" id="w-name-save" style="padding:5px 10px">Lưu</button></div>
+          </div>
+          <div class="opt" style="font-size:12.5px">
+            <span>Quyền vào thế giới</span>
+            <select id="w-pol" class="opt-sel">
+              <option value="open" ${mw.join_policy === 'open' ? 'selected' : ''}>Mở cho bạn bè có Mã Mời</option>
+              <option value="invite_only" ${mw.join_policy === 'invite_only' ? 'selected' : ''}>Chỉ người được ta gửi lời mời</option>
+              <option value="closed" ${mw.join_policy === 'closed' ? 'selected' : ''}>Đóng cửa (Chơi một mình)</option>
+            </select>
+          </div>
+          <div style="font-size:12.5px;color:#8ef8df;font-weight:700;margin-top:6px">👥 Đang ở trong: ${aw?.world_name || mw.world_name} (${members.length} người)</div>
+          <div>${memHtml}</div>
+          ${CLOUD.isGuest ? `<button class="big" id="btn-coop-home" style="background:#ff6b6b;color:#fff;padding:8px 14px;font-size:13px">Về lại Thế Giới Của Tôi</button>` : ''}
+        </div>
+
+        <div class="coop-box">
+          <b style="color:#8cf7e0;font-size:15px">✉️ Mời Bạn Bè Vào Thế Giới Của Bạn</b>
+          <div style="display:flex;gap:6px">
+            <input id="inv-search-in" class="coop-in" placeholder="Nhập ID riêng, UID (800...) hoặc Mã mời của bạn bè">
+            <button class="btn-gold" id="inv-search-btn" style="white-space:nowrap">Tìm</button>
+          </div>
+          <div id="inv-search-res" style="font-size:12px;color:#bfd2f0">Nhập ID của bạn bè để gửi lời mời trực tiếp vào máy họ!</div>
+
+          <hr style="border:none;border-top:1px solid rgba(255,255,255,.12);margin:6px 0">
+          <b style="color:var(--gold2);font-size:15px">🚪 Tham Gia Thế Giới Bạn Bè</b>
+          <div style="display:flex;gap:6px">
+            <input id="join-code-in" class="coop-in" placeholder="Nhập Mã Mời (AET-XXXXXX) hoặc UID bạn bè">
+            <button class="btn-gold" id="join-code-btn" style="white-space:nowrap">Vào ngay</button>
+          </div>
+          <div id="join-err" style="font-size:11.5px;color:#ff949c"></div>
+
+          <hr style="border:none;border-top:1px solid rgba(255,255,255,.12);margin:6px 0">
+          <b style="color:#ffd878;font-size:14px">📬 Lời Mời Đang Chờ</b>
+          <div id="inv-inbox" style="font-size:12px;color:#bfd2f0">Đang kiểm tra lời mời…</div>
+        </div>
+      </div>
+    </div>`;
+
+    $('#cp-code').onclick = () => { navigator.clipboard?.writeText(mw.invite_code).catch(() => {}); toast(`Đã sao chép Mã Mời: <b>${mw.invite_code}</b>`, 'gold'); };
+    $('#cp-link').onclick = () => { navigator.clipboard?.writeText(shareUrl).catch(() => {}); toast('Đã sao chép Link mời Co-Op! Gửi cho bạn bè để vào ngay!', 'good'); };
+    $('#w-name-save').onclick = async () => {
+      try { await api.updateWorldSettings({ worldName: $('#w-name-in').value }); toast('Đã đổi tên Thế Giới riêng!', 'good'); renderCoop(); }
+      catch (e) { toast(e.message, 'rare'); }
+    };
+    $('#w-pol').onchange = async (e) => {
+      try { await api.updateWorldSettings({ joinPolicy: e.target.value }); toast('Đã cập nhật quyền vào Thế Giới!', 'good'); }
+      catch (err) { toast(err.message, 'rare'); }
+    };
+    const bh = $('#btn-coop-home');
+    if (bh) bh.onclick = async () => { await api.returnHomeWorld(); closePanel(); };
+    $panel.querySelectorAll('[data-kick]').forEach((b) => (b.onclick = () => { api.kickCoopGuest(b.dataset.kick); toast('Đã mời khách rời thế giới.', ''); }));
+
+    $('#inv-search-btn').onclick = async () => {
+      const box = $('#inv-search-res'); box.textContent = 'Đang tìm…';
+      try {
+        const list = await api.findPlayer($('#inv-search-in').value);
+        if (!list.length) { box.textContent = 'Không tìm thấy người chơi nào khớp ID/UID này.'; return; }
+        box.innerHTML = list.map((u) => `<div class="talent-row"><div><b style="color:#fff">${u.display_name}</b> <span style="color:var(--gold2)">(AR ${u.ar})</span><div style="font-size:11px">ID: ${u.game_id} · UID: ${u.world_uid}</div></div><button class="btn-gold" data-sendinv="${u.user_id}" style="padding:4px 10px;font-size:11px">Gửi lời mời</button></div>`).join('');
+        box.querySelectorAll('[data-sendinv]').forEach((btn) => (btn.onclick = async () => {
+          btn.disabled = true; btn.textContent = 'Đang gửi…';
+          try { await api.invitePlayer(btn.dataset.sendinv); btn.textContent = 'Đã mời ✓'; toast('Đã gửi lời mời vào Thế Giới của bạn!', 'gold'); }
+          catch (e) { btn.disabled = false; btn.textContent = 'Gửi lời mời'; toast(e.message, 'rare'); }
+        }));
+      } catch (e) { box.textContent = e.message; }
+    };
+
+    $('#join-code-btn').onclick = async () => {
+      const errEl = $('#join-err'); errEl.textContent = '';
+      try {
+        await api.joinFriendWorld($('#join-code-in').value);
+        closePanel();
+      } catch (e) { errEl.textContent = e.message; }
+    };
+
+    // Load pending invites asynchronously
+    try {
+      const invs = await api.getPendingInvites();
+      const ib = $('#inv-inbox');
+      if (!ib) return;
+      if (!invs.length) ib.textContent = 'Chưa có lời mời nào đang chờ.';
+      else {
+        ib.innerHTML = invs.map((iv) => `<div class="talent-row"><div><b style="color:#7ef7cc">${iv.host_name}</b> mời bạn!<div style="font-size:11px">Mã: ${iv.invite_code}</div></div><div style="display:flex;gap:5px"><button class="btn-gold" data-acc="${iv.id}:${iv.invite_code}" style="padding:4px 9px;font-size:11px">Vào</button><button class="inv-no" data-dec="${iv.id}" style="padding:4px 9px;font-size:11px">Từ chối</button></div></div>`).join('');
+        ib.querySelectorAll('[data-acc]').forEach((b) => (b.onclick = async () => {
+          const [id, code] = b.dataset.acc.split(':');
+          await api.respondInvite(+id, 'accepted');
+          await api.joinFriendWorld(code);
+          closePanel();
+        }));
+        ib.querySelectorAll('[data-dec]').forEach((b) => (b.onclick = async () => {
+          await api.respondInvite(+b.dataset.dec, 'declined');
+          renderCoop();
+        }));
+      }
+    } catch { /* ignore */ }
   }
 
   function renderMap() {
@@ -431,23 +599,88 @@ export function createUI(api) {
   }
 
   function renderPause() {
-    $panel.innerHTML = `<div class="win" style="max-width:560px">${head('gear', 'Cài Đặt & Thời Gian')}<div class="pmenu">
-      <button class="big primary" data-close="1">Tiếp tục chơi</button><button class="big" id="p-save">Lưu tiến trình</button>
+    const p = CLOUD.profile;
+    const accBox = p ? `<div class="char-card" style="text-align:left;font-size:12px;line-height:1.6;border-color:var(--gold)">
+      <b style="color:var(--gold2)">👤 Tài khoản: ${p.display_name}</b> (${p.auth_type === 'gmail' ? 'Gmail' : 'ID riêng'}: <b>${p.game_id}</b>)<br>
+      🌍 UID Thế Giới: <b>${p.world_uid}</b> · Mã mời Co-Op: <b style="color:#7ef7cc">${p.invite_code}</b><br>
+      🏅 Danh hiệu: <b>${G.story?.title || p.story_title || 'Kẻ Ngoại Lai'}</b> · ☁ Lưu đám mây tự động bật
+    </div>` : '';
+    $panel.innerHTML = `<div class="win" style="max-width:560px">${head('gear', 'Tài Khoản, Cài Đặt & Thời Gian')}<div class="pmenu">
+      ${accBox}
+      <button class="big primary" data-close="1">Tiếp tục chơi</button>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">
+        <button class="big" id="p-save" style="padding:10px 14px;font-size:13px">☁ Lưu Cloud ngay</button>
+        <button class="big" id="p-coop" style="padding:10px 14px;font-size:13px;background:#d8fff2">🌍 Thế Giới &amp; Co-Op</button>
+      </div>
       <div class="opt"><span>Thời gian trong game</span><select id="p-time" class="opt-sel"><option value="day" ${G.clockMode === 'day' ? 'selected' : ''}>Ban ngày (10:00)</option><option value="sunset" ${G.clockMode === 'sunset' ? 'selected' : ''}>Hoàng hôn (17:30)</option><option value="night" ${G.clockMode === 'night' ? 'selected' : ''}>Đêm đầy sao (22:00)</option><option value="auto" ${G.clockMode === 'auto' ? 'selected' : ''}>Tự động</option></select></div>
       <div class="opt"><span>Chất lượng đồ họa</span><select id="p-q" class="opt-sel"><option value="ultra" ${G.quality === 'ultra' ? 'selected' : ''}>Siêu nét</option><option value="high" ${G.quality === 'high' ? 'selected' : ''}>Cao</option><option value="med" ${G.quality === 'med' ? 'selected' : ''}>Cân bằng</option><option value="low" ${G.quality === 'low' ? 'selected' : ''}>Nhẹ</option></select></div>
       <div class="opt"><span>Tạo hình nhân vật</span><select id="p-avatar" class="opt-sel"><option value="glb" ${(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Anime 3D VRM (Pixiv)</option><option value="anime" ${!(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Anime chibi (code thuần)</option></select></div>
       <div class="opt"><span>Nạp model 3D (.vrm / .glb) tùy chọn</span><label class="btn-gold" style="padding:5px 12px;cursor:pointer">Chọn file<input type="file" id="p-glb" accept=".vrm,.glb,.gltf" style="display:none"></label></div>
       <div class="opt"><span>Hiển thị FPS</span><input type="checkbox" id="p-fps" ${G.showFps ? 'checked' : ''}></div>
+      <button class="big" id="p-logout" style="background:rgba(210,56,66,.22);color:#ffccd0;border-color:#ff727c;padding:9px 14px;font-size:13px">Đăng xuất / Đổi tài khoản</button>
       <div class="help">${helpHtml()}</div></div></div>`;
-    $('#p-save').onclick = () => { saveGame(); toast('Đã lưu hành trình!', 'good'); };
+    $('#p-save').onclick = async () => { await saveGame(true); toast('Đã sao lưu toàn bộ tiến trình lên Đám Mây!', 'gold'); };
+    $('#p-coop').onclick = () => openPanel('coop');
+    $('#p-logout').onclick = () => { closePanel(); api.logout?.(); };
     $('#p-time').onchange = (e) => setClock(e.target.value);
     $('#p-q').onchange = (e) => { G.quality = e.target.value; applyQuality(); saveGame(); };
-    $('#p-avatar').onchange = (e) => { api.setAvatarMode?.(e.target.value === 'glb'); toast(`Đã chuyển sang: ${e.target.value === 'glb' ? 'Người 3D thật (.glb)' : 'Anime cách điệu'}`, 'good'); };
+    $('#p-avatar').onchange = (e) => { api.setAvatarMode?.(e.target.value === 'glb'); toast(`Đã chuyển sang: ${e.target.value === 'glb' ? 'Anime 3D VRM' : 'Anime chibi'}`, 'good'); };
     $('#p-glb').onchange = (e) => { const f = e.target.files?.[0]; if (f && api.loadCustomGlb) { api.loadCustomGlb(f); toast(`Đang nạp avatar: <b>${f.name}</b>…`, 'gold'); } };
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Shift</kbd> lướt né / chạy nhanh · <kbd>Space</kbd> nhảy / <kbd>Space×2</kbd> bung <b>Cánh Gió</b><br><kbd>LMB</kbd> chuỗi combo 3–4 đòn · <b>Giữ LMB</b> Trọng kích · <b>LMB trên không</b> Đáp đất<br><b>Nhấn <kbd>E</kbd></b> / <b>Giữ <kbd>E</kbd></b> kỹ năng nguyên tố · <kbd>Q</kbd> <b>Nộ</b> (duy trì ngoài sân!)<br><kbd>1</kbd>–<kbd>4</kbd> đổi tướng · <kbd>L</kbd> Đội hình · <kbd>C</kbd> Thiên phú · <kbd>F3</kbd> <b>Cầu Nguyện</b> · <kbd>M</kbd> Dịch chuyển`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Shift</kbd> lướt / <b>Né Hoàn Hảo</b> (khi vòng đỏ quái hiện lên!) · <kbd>Space×2</kbd> bung <b>Cánh Gió</b><br><kbd>LMB</kbd> combo 4 đòn · <b>Giữ LMB</b> Trọng kích · <b>LMB trên không</b> Đáp đất<br><b>Nhấn/Giữ <kbd>E</kbd></b> kỹ năng · <kbd>Q</kbd> <b>Nộ</b> · <kbd>1</kbd>–<kbd>4</kbd> đổi tướng<br><kbd>F2</kbd> <b>Thế Giới Riêng &amp; Co-Op</b> · <kbd>J</kbd> <b>Cốt Truyện 6 Chương</b> · <kbd>F3</kbd> Cầu Nguyện · <kbd>M</kbd> Dịch chuyển`;
 
-  return { toast, showZone, showReaction, buildPartyBar, updateHUD, dialog, closeDialog, openPanel, closePanel, togglePanel, renderPanel, showWishReveal, getCurPanel: () => curPanel };
+  /* ----- Sân Khấu Cắt Cảnh Cốt Truyện Có Lựa Chọn Phân Nhánh ----- */
+  function playStoryScene(chapterLabel, lines, onComplete, onChoice) {
+    if (!lines || !lines.length) { onComplete?.(); return; }
+    const prevState = G.state;
+    G.state = 'dialog';
+    if (api.onPausePlay) api.onPausePlay();
+    const modal = $('#story-modal');
+    const chEl = $('#st-chapter'), spEl = $('#st-speaker'), rlEl = $('#st-role'), txEl = $('#st-text'), chBox = $('#st-choices'), prEl = $('#st-prog'), nxBtn = $('#st-next'), skBtn = $('#st-skip');
+    chEl.textContent = chapterLabel;
+    modal.classList.remove('hidden');
+    let idx = 0;
+
+    const finish = () => {
+      modal.classList.add('hidden');
+      G.state = prevState === 'title' ? 'play' : 'play';
+      if (api.onResumePlay) api.onResumePlay();
+      onComplete?.();
+    };
+
+    const showLine = () => {
+      if (idx >= lines.length) return finish();
+      const ln = lines[idx];
+      spEl.textContent = ln.speaker;
+      spEl.style.color = ln.color || '#f4d99d';
+      rlEl.textContent = ln.role || '';
+      txEl.textContent = ln.text;
+      prEl.textContent = `${idx + 1} / ${lines.length}`;
+      chBox.innerHTML = '';
+      if (ln.choices && ln.choices.length) {
+        nxBtn.classList.add('hidden');
+        ln.choices.forEach((c) => {
+          const b = el('button', '', `▸ ${c.label}`);
+          b.onclick = () => {
+            SFX.play('ui');
+            onChoice?.(ln.choiceKey, c);
+            chBox.innerHTML = '';
+            txEl.textContent = c.reply;
+            nxBtn.classList.remove('hidden');
+          };
+          chBox.appendChild(b);
+        });
+      } else {
+        nxBtn.classList.remove('hidden');
+      }
+    };
+
+    nxBtn.onclick = () => { SFX.play('ui'); idx++; showLine(); };
+    skBtn.onclick = () => { SFX.play('ui'); finish(); };
+    showLine();
+  }
+
+  return { toast, showZone, showReaction, buildPartyBar, updateHUD, dialog, closeDialog, openPanel, closePanel, togglePanel, renderPanel, showWishReveal, playStoryScene, getCurPanel: () => curPanel };
 }
