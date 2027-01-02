@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { TAU, clamp, lerp, smoothstep, fbm, mulberry32 } from './core.js';
 import { WAYPOINTS } from './data.js';
 import { toonMat, addOutline, createAnimeWater, makeWaterfallMat } from './toon.js';
+import { createGenshinTerrainMat, createWindGrassField, createGhibliFoliageMat } from './shaders.js';
 
 export const WORLD_SIZE = 320;
 export const WORLD_HALF = WORLD_SIZE / 2;
@@ -59,8 +60,9 @@ export function getHeight(x, z) {
   const edge = Math.max(Math.abs(x), Math.abs(z));
   if (edge > 122) {
     const t = clamp((edge - 122) / 34, 0, 1);
-    const peaks = 0.45 + fbm(x * 0.028 + 3, z * 0.028 + 7, 99, 3) * 1.35;
-    h += t * t * 28 * peaks;
+    const southSoft = z > 75 ? 0.52 : 1.0; // softer rolling green hills behind spawn so 360° looks scenic!
+    const peaks = (0.45 + fbm(x * 0.028 + 3, z * 0.028 + 7, 99, 3) * 1.25) * southSoft;
+    h += t * t * 24 * peaks;
   }
   return h;
 }
@@ -89,7 +91,7 @@ export function buildOpenWorld(scene, tex) {
   const rng = mulberry32(7777);
   const colliders = [], windmills = [], swayTrees = [], waypoints = [], windCurrents = [], windOrbs = [];
   const chests = [], gatherNodes = [], cookingPots = [], campGroups = {}, spawns = [], npcs = [], floatingPillars = [];
-  const skyIslands = [], waterfallMats = [], godRays = [];
+  const skyIslands = [], waterfallMats = [], godRays = [], birds = [];
   const addCol = (x, z, r, h = 12) => colliders.push({ x, z, r, h });
 
   // 1) ĐỊA HÌNH 320×320 VỚI NORMAL MAP CỎ VẼ TAY + VÁCH ĐÁ PHÂN LỚP STRATA!
@@ -125,13 +127,7 @@ export function buildOpenWorld(scene, tex) {
     colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
   }
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const terrain = new THREE.Mesh(
-    tGeo,
-    new THREE.MeshStandardMaterial({
-      vertexColors: true, map: tex.grassDetail, normalMap: tex.grassNormal, normalScale: new THREE.Vector2(0.42, 0.42),
-      roughness: 0.94, metalness: 0.0, envMapIntensity: 0.14,
-    })
-  );
+  const terrain = new THREE.Mesh(tGeo, createGenshinTerrainMat(tex));
   terrain.receiveShadow = true; scene.add(terrain);
 
   // 2) MẶT NƯỚC PHA LÊ + THÁC NƯỚC CHẢY TỪ NÚI TUYẾT VÀO HỒ ÁNH SAO!
@@ -258,42 +254,47 @@ export function buildOpenWorld(scene, tex) {
     scene.add(g); waypoints.push({ ...wp, y, mesh: g, crystal: pole, ring });
   });
 
-  // 8) 190 CÂY HỮU CƠ VỚI TÁN LÁ RỖNG THOÁNG KHÍ + CHUYỂN TÔNG BÓNG RÂM -> ĐỈNH NẮNG GHIBLI!
-  const trunkM = new THREE.MeshStandardMaterial({ map: tex.barkMap, normalMap: tex.barkNormal, normalScale: new THREE.Vector2(0.48, 0.48), roughness: 0.92, envMapIntensity: 0.08 });
-  const leafMk = (c, ei = 0.09) => new THREE.MeshStandardMaterial({ color: c, map: tex.leafMap, alphaTest: 0.42, side: THREE.DoubleSide, roughness: 0.9, metalness: 0.0, envMapIntensity: 0.16, emissive: c, emissiveIntensity: ei });
-  const meadowLeafMats = [0x54be4e, 0x44ab58, 0x76cf4c, 0x3b9e56].map((c) => leafMk(c, 0.08));
-  const meadowLitMats = [0x9ae85c, 0x8ad954, 0xb0f06a].map((c) => leafMk(c, 0.13));
-  const cragLeafMats = [0xe8862e, 0xf2ab34, 0xd45a2c].map((c) => leafMk(c, 0.10));
-  const cragLitMats = [0xffc64d, 0xffa640].map((c) => leafMk(c, 0.14));
-  const sakuraMat = leafMk(0xf7b0c9, 0.10);
-  const sakuraLitMat = leafMk(0xffd9e7, 0.14);
-  const pineMat = new THREE.MeshStandardMaterial({ color: 0x2d6e5c, map: tex.pineMap, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.92, envMapIntensity: 0.1 });
-  const snowPineMat = new THREE.MeshStandardMaterial({ color: 0xe6f2fc, map: tex.pineMap, alphaTest: 0.4, side: THREE.DoubleSide, roughness: 0.88, envMapIntensity: 0.16 });
-  const cardGeo = new THREE.PlaneGeometry(4.1, 4.1);
+  // 8) 200 CÂY GHIBLI/GENSHIN ĐA NHÁNH VỚI SHADER TÁN LÁ SSS NGƯỢC NẮNG & GIÓ LAY!
+  const trunkM = new THREE.MeshStandardMaterial({ map: tex.barkMap, normalMap: tex.barkNormal, normalScale: new THREE.Vector2(0.38, 0.38), roughness: 0.94, envMapIntensity: 0.06 });
+  const meadowLeafMats = [0x46b848, 0x3ba856, 0x62c946, 0x369a58].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xe6ff88, shadow: 0x3b6e68, sway: 0.12 }));
+  const meadowLitMats = [0x8ee654, 0x7cd84c, 0xa4ee62].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xfff89e, shadow: 0x588a5a, sway: 0.15 }));
+  const cragLeafMats = [0xe8862e, 0xf2a832, 0xd4582a].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xffe482, shadow: 0x8a4836, sway: 0.13 }));
+  const cragLitMats = [0xffc448, 0xff9e38].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xfff0aa, shadow: 0xb06636, sway: 0.16 }));
+  const sakuraMat = createGhibliFoliageMat(tex.leafMap, 0xf4a8c6, { sss: 0xffe6f2, shadow: 0x8c6282, sway: 0.15 });
+  const sakuraLitMat = createGhibliFoliageMat(tex.leafMap, 0xffd2e4, { sss: 0xffffff, shadow: 0xa87696, sway: 0.17 });
+  const pineMat = createGhibliFoliageMat(tex.pineMap, 0x2f7560, { sss: 0x9ef0b8, shadow: 0x244c54, sway: 0.08 });
+  const snowPineMat = createGhibliFoliageMat(tex.pineMap, 0xe8f4ff, { sss: 0xffffff, shadow: 0x8cb0d4, sway: 0.06 });
+  const cardGeo = new THREE.PlaneGeometry(4.4, 4.4);
 
-  for (let placed = 0, tries = 0; placed < 190 && tries++ < 3600;) {
+  for (let placed = 0, tries = 0; placed < 200 && tries++ < 3800;) {
     const x = (rng() - 0.5) * 265, z = (rng() - 0.5) * 265, zn = getZone(x, z), y = getHeight(x, z);
     if (y < WATER_Y + 0.85 || zn === 1 || zn === 5) continue;
     if (Math.hypot(x - STATUE.x, z - STATUE.z) < 10 || Math.hypot(x - 0, z - 44) < 9 || Math.hypot(x - ISLE.x, z - ISLE.z) < 9 || getBridgeY(x, z) > -90) continue;
     if (WAYPOINTS.some((w) => Math.hypot(w.x - x, w.z - z) < 6.5)) continue;
     const g = new THREE.Group(); g.position.set(x, y - 0.25, z);
-    const sc = 0.85 + rng() * 0.65; g.scale.setScalar(sc);
+    const sc = 0.85 + rng() * 0.72; g.scale.setScalar(sc);
     if (zn === 4) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.44, 6.2, 8), trunkM); tr.position.y = 3.0; tr.castShadow = true; g.add(tr);
+      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.44, 6.4, 8), trunkM); tr.position.y = 3.1; tr.castShadow = true; g.add(tr);
       for (let t = 0; t < 4; t++) {
-        const ty = 2.4 + t * 1.4, ts = 1.42 - t * 0.24;
+        const ty = 2.4 + t * 1.4, ts = 1.46 - t * 0.24;
         for (let k = 0; k < 2; k++) { const c = new THREE.Mesh(cardGeo, t >= 2 ? snowPineMat : pineMat); c.position.y = ty; c.rotation.y = (k / 2) * Math.PI + t * 0.6; c.scale.setScalar(ts); c.castShadow = (k === 0); g.add(c); }
       }
     } else {
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3((rng() - 0.5) * 0.45, 2.0, (rng() - 0.5) * 0.45), new THREE.Vector3((rng() - 0.5) * 0.3, 4.0, (rng() - 0.5) * 0.3)]);
-      const tr = new THREE.Mesh(new THREE.TubeGeometry(curve, 7, 0.32, 8, false), trunkM); tr.castShadow = true; g.add(tr);
-      const isSak = zn !== 3 && rng() < 0.14;
+      const leanX = (rng() - 0.5) * 0.5, leanZ = (rng() - 0.5) * 0.5;
+      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(leanX * 0.8, 2.0, leanZ * 0.8), new THREE.Vector3(leanX, 4.1, leanZ)]);
+      const tr = new THREE.Mesh(new THREE.TubeGeometry(curve, 7, 0.30, 8, false), trunkM); tr.castShadow = true; g.add(tr);
+      // 2 secondary spreading branches for rich organic silhouette!
+      [[-1, 0.6], [1, -0.5]].forEach(([bx, bz]) => {
+        const bCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(leanX * 0.5, 2.3, leanZ * 0.5), new THREE.Vector3(leanX + bx * 1.15, 3.6, leanZ + bz * 1.1)]);
+        const bm = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 4, 0.14, 6, false), trunkM); g.add(bm);
+      });
+      const isSak = zn !== 3 && rng() < 0.16;
       const shadeM = zn === 3 ? cragLeafMats[(rng() * cragLeafMats.length) | 0] : (isSak ? sakuraMat : meadowLeafMats[(rng() * meadowLeafMats.length) | 0]);
       const litM = zn === 3 ? cragLitMats[(rng() * cragLitMats.length) | 0] : (isSak ? sakuraLitMat : meadowLitMats[(rng() * meadowLitMats.length) | 0]);
-      [[0, 4.3, 0, 1.24, false], [1.45, 3.85, 0.65, 0.92, false], [-1.35, 3.95, -0.75, 0.94, false], [-0.4, 5.25, 0.65, 0.98, true], [0.55, 5.75, -0.25, 0.94, true]].forEach(([cx, cy, cz, cs, isLit]) => {
+      [[leanX, 4.3, leanZ, 1.32, false], [1.55, 3.9, 0.72, 1.0, false], [-1.45, 4.0, -0.78, 1.02, false], [-0.45, 5.4, 0.62, 1.08, true], [0.65, 5.9, -0.35, 1.0, true], [0, 6.2, 0.1, 0.86, true]].forEach(([cx, cy, cz, cs, isLit]) => {
         for (let k = 0; k < 2; k++) {
           const card = new THREE.Mesh(cardGeo, isLit ? litM : shadeM); card.position.set(cx, cy, cz);
-          card.rotation.set((rng() - 0.5) * 0.58 + (k === 1 ? 0.25 : 0), (k / 2) * Math.PI + rng() * 0.8, (rng() - 0.5) * 0.42);
+          card.rotation.set((rng() - 0.5) * 0.62 + (k === 1 ? 0.28 : 0), (k / 2) * Math.PI + rng() * 0.9, (rng() - 0.5) * 0.44);
           card.scale.setScalar(cs); card.castShadow = (k === 0); g.add(card);
         }
       });
@@ -301,41 +302,28 @@ export function buildOpenWorld(scene, tex) {
     scene.add(g); addCol(x, z, 0.7 * sc, 5); swayTrees.push({ obj: g, phase: rng() * TAU }); placed++;
   }
 
-  // 9) 3200 BỤI CỎ CHỮ X MẢNH MẠI (đẹp từ mọi góc nhìn!) + 650 HOA DẠI!
-  const pA = new THREE.PlaneGeometry(1.05, 0.74); pA.translate(0, 0.34, 0);
-  const pB = new THREE.PlaneGeometry(1.05, 0.74); pB.rotateY(Math.PI / 2); pB.translate(0, 0.34, 0);
-  const gPos = new Float32Array(pA.attributes.position.array.length + pB.attributes.position.array.length);
-  gPos.set(pA.attributes.position.array, 0); gPos.set(pB.attributes.position.array, pA.attributes.position.array.length);
-  const gUv = new Float32Array(pA.attributes.uv.array.length + pB.attributes.uv.array.length);
-  gUv.set(pA.attributes.uv.array, 0); gUv.set(pB.attributes.uv.array, pA.attributes.uv.array.length);
-  const gIdx = [];
-  pA.index.array.forEach((v) => gIdx.push(v));
-  const vOff = pA.attributes.position.count;
-  pB.index.array.forEach((v) => gIdx.push(v + vOff));
-  const gCross = new THREE.BufferGeometry();
-  gCross.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
-  gCross.setAttribute('uv', new THREE.BufferAttribute(gUv, 2));
-  gCross.setIndex(gIdx);
-  const grassInst = new THREE.InstancedMesh(gCross, new THREE.MeshBasicMaterial({ map: tex.grassCard, alphaTest: 0.42, side: THREE.DoubleSide }), 3200);
-  const dm = new THREE.Object3D(), gc = new THREE.Color(); let gi = 0;
-  for (let t = 0; t < 10000 && gi < 3200; t++) {
-    const x = (rng() - 0.5) * 230, z = (rng() - 0.5) * 230, zn = getZone(x, z), y = getHeight(x, z);
-    if (zn === 1 || zn === 4 || zn === 5 || y < WATER_Y + 0.85 || getBridgeY(x, z) > -90 || onRoad(x, z)) continue;
-    dm.position.set(x, y, z); dm.rotation.set(0, rng() * TAU, (rng() - 0.5) * 0.14);
-    const s = 0.65 + rng() * 0.72; dm.scale.set(s, s, s); dm.updateMatrix(); grassInst.setMatrixAt(gi, dm.matrix);
-    if (zn === 3) gc.setRGB(0.95, 0.74, 0.32); else gc.setRGB(0.60 + rng() * 0.16, 0.84 + rng() * 0.10, 0.42 + rng() * 0.14);
-    grassInst.setColorAt(gi, gc); gi++;
-  }
-  grassInst.count = gi; grassInst.instanceMatrix.needsUpdate = true; if (grassInst.instanceColor) grassInst.instanceColor.needsUpdate = true;
-  grassInst.receiveShadow = true; scene.add(grassInst);
+  // 9) BIỂN CỎ GIÓ 26.000 LÁ CONG 3D (1 DRAW CALL, BAO PHỦ VÔ TẬN QUANH NGƯỜI CHƠI!) + 780 HOA DẠI!
+  const grassField = createWindGrassField(scene, WORLD_SIZE, WATER_Y, getHeight, getZone, onRoad, CITY);
+  const grassInst = { get visible() { return grassField.mesh.visible; }, set visible(v) { grassField.setVisible(v); } };
+  const dm = new THREE.Object3D(), gc = new THREE.Color();
 
-  const flGeo = new THREE.SphereGeometry(0.16, 6, 5);
-  const flowerInst = new THREE.InstancedMesh(flGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), 650);
-  const fCols = [0xfff275, 0xffffff, 0xff9ec2, 0x8ef0ff, 0xffb35c]; let fi = 0;
-  for (let t = 0; t < 2400 && fi < 650; t++) {
+  // Đàn chim trắng bay lượn trên bầu trời Hồ Ánh Sao & Thành Phong Lĩnh
+  const birdGeo = new THREE.BufferGeometry();
+  birdGeo.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, 0, 0.3, -0.85, 0.16, -0.25, 0, 0, -0.1, 0, 0, 0.3, 0, 0, -0.1, 0.85, 0.16, -0.25]), 3));
+  const birdMat = new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide });
+  for (let i = 0; i < 14; i++) {
+    const bm = new THREE.Mesh(birdGeo, birdMat);
+    const r = 24 + rng() * 55, ang = rng() * TAU, by = 22 + rng() * 20, spd = 0.08 + rng() * 0.08;
+    scene.add(bm); birds.push({ mesh: bm, cx: -12, cz: -14, r, ang, by, spd, phase: rng() * TAU });
+  }
+
+  const flGeo = new THREE.ConeGeometry(0.22, 0.14, 5);
+  const flowerInst = new THREE.InstancedMesh(flGeo, new THREE.MeshBasicMaterial({ color: 0xffffff }), 820);
+  const fCols = [0xfff480, 0xffffff, 0xffa6c8, 0x8ef2ff, 0xffbc62]; let fi = 0;
+  for (let t = 0; t < 2800 && fi < 820; t++) {
     const x = (rng() - 0.5) * 210, z = (rng() - 0.5) * 210, zn = getZone(x, z), y = getHeight(x, z);
-    if ((zn !== 0 && zn !== 2 && zn !== 3) || y < WATER_Y + 0.95) continue;
-    dm.position.set(x, y + 0.25, z); dm.rotation.set(0, 0, 0); dm.scale.setScalar(0.8 + rng() * 0.7); dm.updateMatrix();
+    if ((zn !== 0 && zn !== 2 && zn !== 3) || y < WATER_Y + 0.95 || onRoad(x, z)) continue;
+    dm.position.set(x, y + 0.36, z); dm.rotation.set(Math.PI, rng() * TAU, 0); dm.scale.setScalar(0.75 + rng() * 0.65); dm.updateMatrix();
     flowerInst.setMatrixAt(fi, dm.matrix); flowerInst.setColorAt(fi, gc.setHex(fCols[(rng() * fCols.length) | 0])); fi++;
   }
   flowerInst.count = fi; flowerInst.instanceMatrix.needsUpdate = true; if (flowerInst.instanceColor) flowerInst.instanceColor.needsUpdate = true;
@@ -356,7 +344,7 @@ export function buildOpenWorld(scene, tex) {
   // 11) Dòng gió, Phong Thần Đồng, Rương, Nồi nấu ăn (kiềng gỗ!), Thu thập, Quái & NPC
   [[16, 22, 16], [-28, 12, 16], [28, -8, 14], [58, 30, 18], [76, 48, 22], [104, 64, 24], [-18, -56, 22], [-34, -74, 20], [64, -68, 22], [16, -24, 15]].forEach(([cx, cz, h]) => {
     const y = Math.max(WATER_Y, getHeight(cx, cz)), g = new THREE.Group(); g.position.set(cx, y, cz);
-    const rings = []; for (let i = 0; i < 4; i++) { const rm = new THREE.Mesh(new THREE.TorusGeometry(2.6 + i * 0.2, 0.1, 6, 28), new THREE.MeshBasicMaterial({ color: 0xb6fff0, transparent: true, opacity: 0.65 })); rm.rotation.x = Math.PI / 2; rm.position.y = (i / 4) * h; g.add(rm); rings.push(rm); }
+    const rings = []; for (let i = 0; i < 4; i++) { const rm = new THREE.Mesh(new THREE.TorusGeometry(2.6 + i * 0.2, 0.052, 6, 32), new THREE.MeshBasicMaterial({ color: 0xc2fff2, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending })); rm.rotation.x = Math.PI / 2; rm.position.y = (i / 4) * h; g.add(rm); rings.push(rm); }
     scene.add(g); windCurrents.push({ x: cx, z: cz, y, h, r: 3.6, rings });
   });
   [[16, 22, 12], [-58, -20, 16], [-48, -10, 13], [46, -26, 9], [28, -8, 12], [68, 42, 16], [84, 68, 20], [96, 54, 29], [-24, -92, 23], [-36, -96, 26], [64, -68, 20], [96, -92, 17]].forEach(([ox, oz, oy]) => {
@@ -421,17 +409,17 @@ export function buildOpenWorld(scene, tex) {
   const mapFog = document.createElement('canvas'); mapFog.width = mapRes; mapFog.height = mapRes;
   const mfg = mapFog.getContext('2d'); mfg.fillStyle = 'rgba(20,28,44,0.68)'; mfg.fillRect(0, 0, mapRes, mapRes);
 
-  const pCount = 190, pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(pCount * 3), pCol = new Float32Array(pCount * 3);
-  for (let i = 0; i < pCount; i++) { pPos[i * 3] = (rng() - 0.5) * 140; pPos[i * 3 + 1] = 2 + rng() * 18; pPos[i * 3 + 2] = (rng() - 0.5) * 140; pCol[i * 3] = 1; pCol[i * 3 + 1] = 0.96; pCol[i * 3 + 2] = 0.8; }
+  const pCount = 220, pGeo = new THREE.BufferGeometry(), pPos = new Float32Array(pCount * 3), pCol = new Float32Array(pCount * 3);
+  for (let i = 0; i < pCount; i++) { pPos[i * 3] = (rng() - 0.5) * 140; pPos[i * 3 + 1] = 2 + rng() * 18; pPos[i * 3 + 2] = (rng() - 0.5) * 140; pCol[i * 3] = 1; pCol[i * 3 + 1] = 0.96; pCol[i * 3 + 2] = 0.85; }
   pGeo.setAttribute('position', new THREE.BufferAttribute(pPos, 3)); pGeo.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-  const ambientPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.28, map: tex.glowMap, transparent: true, opacity: 0.44, depthWrite: false, vertexColors: true }));
+  const ambientPts = new THREE.Points(pGeo, new THREE.PointsMaterial({ size: 0.28, map: tex.petalTex, transparent: true, opacity: 0.62, depthWrite: false, vertexColors: true }));
   scene.add(ambientPts);
 
   return {
-    terrain, water, grassInst, flowerInst, ambientPts, vRing, stCry, stHalo,
+    terrain, water, grassInst, grassField, flowerInst, ambientPts, vRing, stCry, stHalo,
     colliders, windmills, swayTrees, waypoints, windCurrents, windOrbs, chests,
     gatherNodes, cookingPots, campGroups, spawns, npcs, floatingPillars,
-    skyIslands, waterfallMats, godRays, mapCanvas, mapFog, mapRes,
+    skyIslands, waterfallMats, godRays, birds, mapCanvas, mapFog, mapRes,
   };
 }
 
