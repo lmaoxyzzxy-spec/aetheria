@@ -64,12 +64,19 @@ button:active{transform:scale(.95)}
 @keyframes bcText{0%{transform:translateX(-80px);opacity:0}20%{transform:translateX(0);opacity:1}76%{transform:translateX(12px);opacity:1}100%{transform:translateX(90px);opacity:0}}
 #fps{position:fixed;left:14px;bottom:14px;z-index:9;pointer-events:none;font-size:10.5px;font-weight:700;color:#f6e09e;background:rgba(16,22,36,.76);border:1px solid var(--line);padding:3px 8px;border-radius:999px}
 #reticle{position:fixed;left:50%;top:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:8;border:2px solid rgba(255,252,235,.92);background:rgba(120,245,220,.45);box-shadow:0 0 8px rgba(0,0,0,.65),0 0 12px rgba(120,245,220,.7)}
+#charge-ring{position:fixed;left:50%;top:50%;width:52px;height:52px;transform:translate(-50%,-50%);pointer-events:none;z-index:8;filter:drop-shadow(0 0 8px rgba(255,224,120,.85))}
+#lock-reticle{position:fixed;width:44px;height:44px;transform:translate(-50%,-50%);pointer-events:none;z-index:7;animation:lockSpin 2.4s linear infinite}
+#lock-reticle i{position:absolute;inset:0;border:2.5px solid #ffe478;border-radius:6px;transform:rotate(45deg);box-shadow:0 0 14px rgba(255,224,120,.85),inset 0 0 10px rgba(120,245,255,.55)}
+@keyframes lockSpin{0%,100%{transform:translate(-50%,-50%) scale(1)}50%{transform:translate(-50%,-50%) scale(1.16)}}
 #lock-hint{position:fixed;left:14px;bottom:42px;z-index:9;pointer-events:none;font-size:10.5px;font-weight:700;color:#dff8ff;background:rgba(16,24,40,.78);border:1px solid rgba(130,224,255,.45);padding:3px 10px;border-radius:999px;backdrop-filter:blur(6px)}
 #lock-hint.free{color:#ffe89c;border-color:rgba(255,214,92,.65)}
 #coord-chip{display:inline-block;width:fit-content;font-size:10px;font-weight:700;color:#bfe8ff;background:rgba(16,24,42,.56);padding:2px 8px;border-radius:6px;letter-spacing:.02em}
-#combo-chip{position:fixed;right:180px;top:40%;z-index:9;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;text-shadow:0 3px 12px rgba(0,0,0,.75);animation:comboPop .16s ease}
-#combo-chip b{font-family:var(--f-display);font-size:44px;line-height:.9;color:#ffe680}
+#combo-chip{position:fixed;right:180px;top:36%;z-index:9;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;text-shadow:0 3px 12px rgba(0,0,0,.78);animation:comboPop .16s ease}
+#combo-chip em{font-style:normal;font-family:var(--f-display);font-size:52px;font-weight:700;line-height:.82;letter-spacing:.04em;color:#ffd866;text-shadow:0 0 18px currentColor,0 3px 10px #000}
+#combo-chip b{font-family:var(--f-display);font-size:36px;line-height:.92;color:#fff7d6}
 #combo-chip span{font-size:10.5px;font-weight:800;letter-spacing:.18em;color:#fff}
+#counter-chip{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);z-index:9;pointer-events:none;padding:4px 14px;border-radius:999px;font-size:11.5px;font-weight:800;letter-spacing:.08em;color:#e6fcff;background:linear-gradient(90deg,rgba(20,58,88,.88),rgba(40,132,168,.88));border:1.5px solid #9cf8ff;box-shadow:0 0 18px rgba(130,240,255,.65);animation:pulseC .65s ease-in-out infinite}
+@keyframes pulseC{50%{transform:translateX(-50%) scale(1.06)}}
 @keyframes comboPop{from{transform:scale(1.28)}to{transform:scale(1)}}
 
 /* Floating curved Stamina Wheel */
@@ -180,7 +187,8 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 .act-atk{right:0;bottom:0;width:72px;height:72px;border-width:3px;border-color:#fff}
 .act-e{right:82px;bottom:6px;width:54px;height:54px}
 .act-q{right:68px;bottom:72px;width:58px;height:58px;border-color:var(--gold2)}
-.act-q.ready{box-shadow:0 0 22px 4px var(--qcol,#ffe27a),inset 0 0 12px var(--qcol,#ffe27a);border-color:#fff}
+.act-q.ready{box-shadow:0 0 22px 4px var(--qcol,#ffe27a),inset 0 0 12px var(--qcol,#ffe27a);border-color:#fff;animation:qReadyPulse 1.4s ease-in-out infinite}
+@keyframes qReadyPulse{50%{box-shadow:0 0 32px 8px var(--qcol,#ffe27a),inset 0 0 18px var(--qcol,#ffe27a);transform:scale(1.05)}}
 .act-sm{width:40px;height:40px}
 .act-spr{right:8px;bottom:84px}
 .act-jmp{right:134px;bottom:64px}
