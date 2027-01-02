@@ -14,7 +14,7 @@ export function setModelTextures(tex) {
   globalShadowTex = tex.shadowBlobTex || null;
 }
 
-function addContactShadow(parent, radius = 0.72) {
+export function addContactShadow(parent, radius = 0.72) {
   if (!globalShadowTex) return;
   const sm = new THREE.Mesh(
     new THREE.PlaneGeometry(radius * 2, radius * 2),
@@ -22,6 +22,30 @@ function addContactShadow(parent, radius = 0.72) {
   );
   sm.rotation.x = -Math.PI / 2; sm.position.y = 0.04;
   parent.add(sm);
+}
+
+export function makeHeroWeapon(def, elHex) {
+  const goldM = makeAnimeCharMat(0xf4c85b, { r: 0.24, m: 0.9, env: 0.95, rim: 0xffffff, rimStr: 0.25 });
+  const bootM = makeAnimeCharMat(0x2c2838, { r: 0.52, m: 0.12, env: 0.18 });
+  if (def.wType === 'sword' || def.wType === 'claymore') {
+    const big = def.wType === 'claymore';
+    const w = new THREE.Group();
+    const bladeM = new THREE.MeshStandardMaterial({ color: big ? 0xffd088 : 0xeef6ff, metalness: 0.92, roughness: 0.14, envMapIntensity: 1.2, emissive: elHex, emissiveIntensity: 0.16 });
+    const hilt = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.034, big ? 0.56 : 0.34, 8), bootM); hilt.position.y = -0.08; w.add(hilt);
+    const pommel = new THREE.Mesh(new THREE.OctahedronGeometry(0.048, 0), goldM); pommel.position.y = big ? -0.36 : -0.25; w.add(pommel);
+    const guard = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.56 : 0.34, 0.055, 0.075), goldM); guard.position.y = 0.10; w.add(guard);
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.23 : 0.12, big ? 1.75 : 1.22, 0.052), bladeM); blade.position.y = big ? 0.98 : 0.72; blade.castShadow = true; w.add(blade);
+    const fuller = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.06 : 0.032, big ? 1.48 : 0.98, 0.06), new THREE.MeshBasicMaterial({ color: elHex })); fuller.position.y = big ? 0.98 : 0.72; w.add(fuller);
+    const tip = new THREE.Mesh(new THREE.ConeGeometry(big ? 0.162 : 0.086, big ? 0.42 : 0.30, 4), bladeM); tip.position.y = big ? 2.06 : 1.48; tip.rotation.y = Math.PI / 4; tip.scale.set(1, 1, 0.42); w.add(tip);
+    return w;
+  } else if (def.wType === 'bow') {
+    const w = new THREE.Group(); w.userData.isBow = true;
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.045, 8, 20, Math.PI * 1.15), makeAnimeCharMat(0xa8e2ff, { m: 0.8, r: 0.2, env: 1.0, em: elHex, ei: 0.22 }));
+    arc.rotation.set(0, Math.PI / 2, -Math.PI * 0.57); w.add(arc);
+    const str = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 1.2, 4), new THREE.MeshBasicMaterial({ color: 0xfff8de })); str.position.set(0, 0, -0.15); w.add(str);
+    return w;
+  }
+  return null;
 }
 
 /* Tạo đầu anime thon cằm (egg-jaw chin taper thay vì quả cầu tròn xoe!) */
@@ -84,7 +108,7 @@ function makePleatedSkirt(rTop, rBot, h, pleats, mat) {
 }
 
 /* ----- Cánh Gió lông vũ gradient phát sáng (Wind Glider) ----- */
-function makeGlider(colorHex) {
+export function makeGlider(colorHex) {
   const g = new THREE.Group();
   const wMat = new THREE.MeshBasicMaterial({
     color: colorHex, map: globalWingTex, side: THREE.DoubleSide, transparent: true, opacity: 0.94, depthWrite: false,
