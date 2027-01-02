@@ -27,6 +27,12 @@
   <symbol id="i-cryo" viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M4.9 4.9l14.2 14.2M19.1 4.9 4.9 19.1M12 5l2.2 2.2M12 5 9.8 7.2M12 19l2.2-2.2M12 19l-2.2-2.2"/></symbol>
   <symbol id="i-electro" viewBox="0 0 24 24"><path d="M13 2 4.5 13H11l-1 9L19.5 10H13l0-8Z"/></symbol>
   <symbol id="i-hydro" viewBox="0 0 24 24"><path d="M12 2.8C8 8.2 5 11.7 5 15a7 7 0 0 0 14 0c0-3.3-3-6.8-7-12.2Z"/></symbol>
+  <symbol id="i-geo" viewBox="0 0 24 24"><path d="m12 2 8 6-3 12H7L4 8l8-6Zm0 4-4 3 1.5 6h5L16 9l-4-3Z"/></symbol>
+  <symbol id="i-dendro" viewBox="0 0 24 24"><path d="M12 21c0-6 4-11 9-13-1 6-4 11-9 13Zm0 0C12 15 8 10 3 8c1 6 4 11 9 13Zm0-7V3"/></symbol>
+  <symbol id="i-team" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><circle cx="16.5" cy="9" r="2.4"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0m1.5-2a4.2 4.2 0 0 1 5 2"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8m0-5v5h5m4-1v5l3 2"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 2 4 5.5V11c0 5 3.4 9.5 8 11 4.6-1.5 8-6 8-11V5.5L12 2Z"/></symbol>
+  <symbol id="i-fate" viewBox="0 0 24 24"><path d="m12 2 3 7 7 3-7 3-3 7-3-7-7-3 7-3 3-7Z"/></symbol>
   <symbol id="i-sword" viewBox="0 0 24 24"><path d="m14.5 17.5 3-3M20 4l-9 9M14 4h6v6M4 20l4.5-4.5M7 11l6 6"/></symbol>
   <symbol id="i-claymore" viewBox="0 0 24 24"><path d="m4 20 5-5M6.5 12.5l5 5M10 14 21 3l-2 5-6 6M14 10l-4-4"/></symbol>
   <symbol id="i-bow" viewBox="0 0 24 24"><path d="M5 19c4-1 13-10 14-14-4 1-9.5 3-11 8-1.5-2-2.5-4-3-6M19 5 4 20M15 5h4v4"/></symbol>
@@ -122,7 +128,8 @@
   <!-- Top Right: Icon Bar (Genshin style!) -->
   <div id="tr-tools">
     <button data-panel="wish" title="Cầu Nguyện Tinh Tú (F3)" class="btn-wish"><svg class="ic sm"><use href="#i-wish"/></svg><span>F3</span></button>
-    <button data-panel="char" title="Nhân vật & Trang bị (C)"><svg class="ic sm"><use href="#i-hero"/></svg><span>C</span></button>
+    <button data-panel="party" title="Thiết lập đội hình 4/8 (L)"><svg class="ic sm"><use href="#i-team"/></svg><span>L</span></button>
+    <button data-panel="char" title="Nhân vật, Thiên phú & Cung mệnh (C)"><svg class="ic sm"><use href="#i-hero"/></svg><span>C</span></button>
     <button data-panel="bag" title="Hành trang & Nguyên liệu (B)"><svg class="ic sm"><use href="#i-bag"/></svg><span>B</span></button>
     <button data-panel="quest" title="Nhật ký nhiệm vụ (J)"><svg class="ic sm"><use href="#i-quest"/></svg><span>J</span></button>
     <button data-panel="map" title="Bản đồ & Dịch chuyển (M)"><svg class="ic sm"><use href="#i-map"/></svg><span>M</span></button>
@@ -144,8 +151,8 @@
   <!-- Active Character HP Bar (Bottom Center) -->
   <div id="hero-bar">
     <div id="hero-name"></div>
-    <div class="hbar"><i id="hero-hp"></i><span id="hero-hp-txt">1000 / 1000</span></div>
-    <div class="h-sub" id="hero-hint">Kéo chuột phải xoay camera · Space×2 bung Cánh Gió · W sát vách đá để leo</div>
+    <div class="hbar"><i id="hero-hp"></i><i id="hero-sh" class="sh-bar"></i><span id="hero-hp-txt">1000 / 1000</span></div>
+    <div class="h-sub" id="hero-hint">Giữ LMB: Trọng kích · LMB trên không: Đáp đất · Nhấn/Giữ E · Q đổi tướng · L: Đội hình · F3: Cầu Nguyện</div>
   </div>
 
   <!-- Bottom Right: Circular Elemental Action Buttons -->
@@ -178,8 +185,10 @@
 
 <!-- Wish Reveal Animation Screen -->
 <div id="wish-fx" class="hidden">
-  <div class="wish-sky"></div>
+  <div class="wish-sky" id="wish-sky"></div>
+  <button id="wish-skip" class="btn-skip">Bỏ qua ›</button>
   <div id="wish-star-streak"></div>
+  <div id="wish-splash" class="hidden"></div>
   <div id="wish-results" class="hidden"></div>
   <button id="wish-close" class="big primary hidden">Tiếp tục</button>
 </div>
