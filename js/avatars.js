@@ -196,7 +196,7 @@ export async function buildRealisticHeroInstance(heroId, makeWeaponFn, makeGlide
 
 export function animateRealisticHero(m, t, dt, state) {
   if (!m || !m.isGlb) return;
-  const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin, blocking, guardHeat = 0, stunned } = state;
+  const { moving, sprinting, gliding, climbing, swimming, atkAnim, atkStyle, plunging, qPoseT, eHoldActive, spin, blocking, guardHeat = 0, stunned, mounting = false } = state;
   m.glider.visible = !!gliding;
   if (m.guardShield) {
     m.guardShield.visible = !!blocking && !stunned;
@@ -267,6 +267,17 @@ export function animateRealisticHero(m, t, dt, state) {
       if (kneeL) kneeL.rotation.set(0.45, 0, 0);
       if (legR) legR.rotation.set(0.28, 0, 0.08);
       if (kneeR) kneeR.rotation.set(0.35, 0, 0);
+    } else if (mounting) {
+      // Heroic Astral Hover-Blade surfing stance!
+      m.body.rotation.x = moving ? 0.18 : 0.04; m.body.rotation.y = -0.58; m.body.rotation.z = 0; m.body.position.y = 0.28 + Math.sin(t * 4.5) * 0.05;
+      if (spine) spine.rotation.set(0.08, 0.42, 0);
+      if (head) head.rotation.set(-0.04, 0.18, 0);
+      if (armL) armL.rotation.set(0.15, 0, -0.58);
+      if (armR) armR.rotation.set(-0.15, 0, 0.58);
+      if (legL) legL.rotation.set(-0.26, 0, -0.14);
+      if (legR) legR.rotation.set(0.28, 0, 0.14);
+      if (kneeL) kneeL.rotation.set(0.32, 0, 0);
+      if (kneeR) kneeR.rotation.set(0.26, 0, 0);
     } else if (gliding) {
       m.body.rotation.z = 0;
       m.body.rotation.x = 0.50; m.body.position.y = 0;

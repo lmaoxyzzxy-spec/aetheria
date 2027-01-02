@@ -5,7 +5,7 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { TAU, clamp, lerp, lerpAngle, rand, pick, $, el } from './core.js';
-import { ELEMENTS, HERO_DEFS, ZONES, WEAPON_POOL, ARTIFACT_SLOTS, ART_SETS, ART_SET_DEFS, ITEMS, COOK_RECIPES, ENEMY_DEFS, QUESTS, SHOP_ITEMS } from './data.js';
+import { ELEMENTS, HERO_DEFS, ZONES, WEAPON_POOL, ARTIFACT_SLOTS, ART_SETS, ART_SET_DEFS, ITEMS, COOK_RECIPES, ENEMY_DEFS, QUESTS, SHOP_ITEMS, WEATHER_MODES } from './data.js';
 import { defaultWishState, grantHero } from './wish.js';
 import { SFX } from './audio.js';
 import { createAnimeTextures, createAnimeSky, bakeSkyEnv } from './toon.js';
@@ -22,6 +22,7 @@ import {
   makeShockDome, makeSpikeField, makeElementColumn, makeGroundWave, makeStormCloud,
   makeHitSpark, makeTelegraphRing, makeIceCage, makeStunHalo,
   makeGuideCompanion, makeQuestGuidingBeam, makeQuestBeacon,
+  makeHoverBlade, makeWeatherField, makeAbyssArenaVisual,
 } from './vfx.js';
 import { CAM, camKick, updateCamFx, applyCamPost, camTimeScale, skillCam } from './camfx.js';
 import { resolveElementalReaction } from './combat.js';
@@ -39,6 +40,11 @@ import {
   hasSet4, getPassiveLevel, getSkillDef, getPassiveDef,
 } from './craft.js';
 import { WORLD_EVENTS, EVENT_MILESTONES, EVENT_SHOP, defaultEventsState } from './events.js';
+import {
+  ABYSS_FLOORS, ABYSS_STAR_MILESTONES, ABYSS_BLESSINGS, ACHIEVEMENTS,
+  makeEndlessWaveDef, getBlessingDef, rollBlessingChoices, totalAbyssStars,
+  defaultAbyssState, defaultAchievementsState,
+} from './abyss.js';
 
 const getHeroDef = (id) => HERO_DEFS.find((d) => d.id === id) || HERO_DEFS[0];
 const mkWeaponInst = (wd, lvl = 1, refine = 1, uid = null) => ({
@@ -70,12 +76,15 @@ function movePlayerSafe(dx, dz) {
 
 const G = {
   state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', drs: true, bloomOn: true, showFps: false, guideOn: true,
+  weather: 'clear', weatherT: 110, mountOn: false, introCharge: 100,
   ar: 1, arXp: 0, primo: 0, mora: 0, orbsTaken: 0,
   wish: defaultWishState(),
   maxStam: 100, stam: 100, atkBuffT: 0, critBuffT: 0, emBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
   roster: [], party: [], activeIdx: 0, weapons: [], bag: {}, artBag: [],
   skills: defaultSkillsState(), events: defaultEventsState(),
-  stats: { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 },
+  abyss: defaultAbyssState(), achievements: defaultAchievementsState(), abyssRun: null,
+  dpsLog: [], dpsTotal: 0, dpsLastHitAt: 0,
+  stats: { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0, maxHit: 0, maxCombo: 0, finishers: 0 },
   power: { cp: 480, wl: 0, scaleLvlAdd: 0, hpMult: 1, atkMult: 1, rewardMult: 1 },
   qDone: {}, flags: {}, story: defaultStoryState(), boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
   energyOrbs: [], burstFields: [], dendroCores: [], shards: [],
@@ -91,6 +100,8 @@ const G = {
 let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer, coop;
 let footDustT = 0, activeLey = null, liveEvent = null, bossRespawnT = 0, storyPlaying = false, autoSaveT = 0, pendingInviteRow = null;
 let guideCompanion = null, guideBeam = null, guideBeacon = null;
+let hoverBladeMesh = null, weatherField = null, abyssArenaMesh = null, trainingDummy = null;
+let weatherAuraT = 0, weatherBoltT = 0, blessingThunderCd = 0, blessingMeteorStep = 0;
 const guideState = { x: 1.2, y: 8.8, z: 42.5, yaw: Math.PI, pulseT: 0, tipT: 0, sparkleT: 0, lastAct: 0 };
 const guideProjVec = new THREE.Vector3();
 let partPool = null, partSlots = [], partCursor = 0, perfFrame = 0, hudAccum = 0, drsScale = 1.0, drsAccumT = 0, drsFrames = 0, lastSceneDC = 0;
@@ -148,7 +159,13 @@ function initParty() {
   G.artBag = [];
   G.skills = defaultSkillsState();
   G.events = defaultEventsState();
-  G.stats = { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 };
+  G.abyss = defaultAbyssState();
+  G.achievements = defaultAchievementsState();
+  G.abyssRun = null;
+  G.mountOn = false;
+  G.introCharge = 100;
+  G.dpsLog = []; G.dpsTotal = 0; G.dpsLastHitAt = 0;
+  G.stats = { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0, maxHit: 0, maxCombo: 0, finishers: 0 };
   G.primo = 0; G.mora = 0; G.ar = 1; G.arXp = 0; G.orbsTaken = 0; G.maxStam = 100; G.stam = 100; G.kills = 0;
   G.atkBuffT = 0; G.critBuffT = 0; G.emBuffT = 0;
   G.qDone = {}; G.flags = {}; G.wish = defaultWishState(); G.story = defaultStoryState();
@@ -363,10 +380,26 @@ function switchHero(idx) {
   G.p.blocking = false;
   activeMesh().root.visible = false;
   G.activeIdx = idx; G.p.comboStep = 0; G.p.comboT = 0;
+  const ah = G.party[idx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   const hm = activeMesh(); hm.root.visible = true;
   hm.root.position.set(G.p.x, G.p.y, G.p.z); hm.root.rotation.y = G.p.yaw;
-  burst(G.p.x, G.p.y + 1.2, G.p.z, ELEMENTS[getHeroDef(G.party[idx].id).el].hex, 16, 4.5);
+  burst(G.p.x, G.p.y + 1.2, G.p.z, elH, 16, 4.5);
   SFX.play('switch');
+  // XUẤT TRẬN LIÊN KÍCH (Intro Skill) khi đổi tướng lúc giao chiến & thanh Intro đầy 100%!
+  const nearCombat = G.state === 'play' && G.enemies.some((e) => !e.dead && !e.dummy && (!G.abyssRun ? !e.abyssId : !!e.abyssId) && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 18);
+  if (nearCombat && (G.introCharge || 0) >= 100 && !G.mountOn) {
+    G.introCharge = 0;
+    G.p.invuln = Math.max(G.p.invuln, 0.45);
+    G.p.qPoseT = 0.34;
+    addDome(G.p.x, G.p.y, G.p.z, 7.6, elH, 0.56);
+    addGroundWave(G.p.x, G.p.y, G.p.z, G.p.yaw, 9.2, elH, TAU, 0.6);
+    burst(G.p.x, G.p.y + 1.3, G.p.z, elH, 26, 9);
+    castLight('strike', elH, 15, G.p.x, G.p.y + 2.4, G.p.z, 30);
+    camKick({ rumble: 0.36, fov: -3.2, radial: 0.06, flash: [elH, 0.22], bloom: 0.24 });
+    SFX.play('intro');
+    UI.showReaction(`✦ XUẤT TRẬN LIÊN KÍCH · ${def.name.toUpperCase()}!`, ELEMENTS[def.el].color);
+    aoePlayer(G.p.x, G.p.z, 8.2, ah.atk * 2.2, def.el, 9, true);
+  }
 }
 
 function swapPartySlot(slotIdx, heroId) {
@@ -798,23 +831,40 @@ function updateLockUI() {
   }
 }
 
-function spawnEnemyInstance(type, x, z, chunkKey = null, leyId = null, eventId = null) {
+function spawnEnemyInstance(type, x, z, chunkKey = null, leyId = null, eventId = null, abyssOpts = null) {
   const d = ENEMY_DEFS[type]; if (!d) return null;
-  const sc = computeScaledEnemyStats(d, G.power);
+  let sc = computeScaledEnemyStats(d, G.power);
+  if (abyssOpts) {
+    sc = {
+      lvl: Math.min(130, d.lvl + (abyssOpts.lvlAdd || 0)),
+      maxHp: Math.round(d.hp * (abyssOpts.hpMult || 1)),
+      atk: Math.round(d.atk * (abyssOpts.atkMult || 1)),
+      maxShield: d.shield ? Math.round(d.shield * Math.min(4.0, (abyssOpts.hpMult || 1) * 0.65)) : 0,
+      mora: 0,
+      ar: 0,
+    };
+  }
   const y = getHeight(x, z);
   const model = createEnemyModel(type, d.el);
   model.root.position.set(x, y, z); scene.add(model.root);
-  const hpNode = el('div', 'w-hp', `<div class="w-aura"></div><div class="w-lvl">C.${sc.lvl}</div><div class="wb"><i></i></div>` + (sc.maxShield ? '<div class="wsh"><i style="background:#7ce6ff"></i></div>' : ''));
+  const hpNode = el('div', 'w-hp', `<div class="w-aura"></div><div class="w-lvl">${d.dummy ? 'THỬ ST' : `C.${sc.lvl}`}</div><div class="wb"><i></i></div>` + (sc.maxShield ? '<div class="wsh"><i style="background:#7ce6ff"></i></div>' : ''));
   hpNode.style.display = 'none'; $('#world-ui').appendChild(hpNode);
   const e = {
-    type, name: d.name, campId: null, chunkKey, leyId, eventId, x, y, z, vx: 0, vz: 0,
+    type, name: d.name, campId: null, chunkKey, leyId, eventId, abyssId: abyssOpts?.abyssId || null,
+    dummy: !!d.dummy, x, y, z, vx: 0, vz: 0,
     hp: sc.maxHp, maxHp: sc.maxHp, atk: sc.atk, lvl: sc.lvl, r: d.r, el: d.el, aura: d.el || null, auraT: d.el ? 999 : 0,
     shield: sc.maxShield, maxShield: sc.maxShield, shieldEl: d.shieldEl || null, ranged: !!d.ranged,
     moraReward: sc.mora, arReward: sc.ar,
+    phase: 1, atkSeq: 0, poise: 0, invulnT: 0, dashChargeT: 0, dashVx: 0, dashVz: 0,
     frozen: 0, defShred: 0, burning: 0, electroCharged: 0, dotT: 0, state: 'idle', cd: rand(1.0, 2.2), seed: rand(0, 10), dead: false, model, hpNode,
   };
   G.enemies.push(e);
   return e;
+}
+function spawnTrainingDummy() {
+  if (trainingDummy && !trainingDummy.dead) return trainingDummy;
+  trainingDummy = spawnEnemyInstance('training_dummy', 9.5, 35.5);
+  return trainingDummy;
 }
 function despawnChunkEnemies(chunkKey) {
   for (let i = G.enemies.length - 1; i >= 0; i--) {
@@ -942,24 +992,45 @@ function spawnEnemies() {
   });
 }
 
-function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = false, allowReaction = true) {
-  if (!e || e.dead) return;
+function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = false, allowReaction = true, opts = {}) {
+  if (!e || e.dead || (e.invulnT || 0) > 0) return;
+  if (G.abyssRun && !e.abyssId) return;
+  if (!G.abyssRun && e.abyssId) return;
   const ah = G.party[G.activeIdx];
+  const bless = G.abyssRun?.blessings || [];
   const inPyroField = G.burstFields.some((f) => f.kind === 'pyroField' && Math.hypot(G.p.x - f.x, G.p.z - f.z) < 9.5);
   const comboMult = 1 + Math.min(0.4, G.combo * 0.02);
-  const cntMult = G.counterBoostT > 0 ? (hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 1.65 : 1.45) : 1;
+  const cntMult = G.counterBoostT > 0 ? (bless.includes('bl_parry_god') ? 1.75 : hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 1.65 : 1.45) : 1;
   const heavySetMult = (heavy && hasSet4(ah, 'Hồi Ức Bạo Kích')) ? 1.18 : 1;
-  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * cntMult * (inPyroField ? 1.25 : 1) * comboMult * heavySetMult;
-  const crit = Math.random() < ah.crit;
+  const wxElMult = (G.weather === 'storm' && elType === 'electro') ? 1.2 : (G.weather === 'snow' && elType === 'cryo') ? 1.2 : 1;
+  const blMult = (bless.includes('bl_glass_cannon') ? 1.65 : 1)
+    * ((bless.includes('bl_aegis_thorns') && G.shieldHp > 0) ? 1.45 : 1)
+    * ((bless.includes('bl_frost_shatter') && (e.stunT > 0 || e.frozen > 0)) ? 1.55 : 1);
+  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * cntMult * (inPyroField ? 1.25 : 1) * comboMult * heavySetMult * wxElMult * blMult;
+  const crit = opts.forceCrit ? true : (Math.random() < ah.crit);
   const critMult = crit ? (1 + (ah.critDmg || 0.75)) : 1;
   let dmg = rawDmg * buff * critMult * (e.defShred > 0 ? 1.4 : 1);
   G.combo++; G.comboT = 3.8;
+  G.introCharge = Math.min(100, (G.introCharge || 0) + 4);
+  if (G.combo > (G.stats.maxCombo || 0)) G.stats.maxCombo = G.combo;
   e.hitRecoil = 0.22;
+  const isBossLike = e.type === 'boss' || e.type === 'event_overlord' || e.type === 'abyss_sovereign';
   const sparkHex = elType ? ELEMENTS[elType].hex : 0xfff0b0;
-  addHitSpark(e.x + rand(-0.3, 0.3), e.y + ((e.type === 'boss' || e.type === 'event_overlord') ? 3.8 : 1.35), e.z + rand(-0.3, 0.3), sparkHex, crit);
+  addHitSpark(e.x + rand(-0.3, 0.3), e.y + (isBossLike ? 3.8 : 1.35), e.z + rand(-0.3, 0.3), sparkHex, crit);
   if (crit) {
     G.hitStop = Math.max(G.hitStop, 0.028); skillCam('crit', ah.id, sparkHex);
     if (getPassiveLevel(G, 'ps_crit_shock') > 0) addRing(e.x, e.y + 0.3, e.z, 3.6, 0.28, 0xff9466);
+    if (bless.includes('bl_thunder_crit') && blessingThunderCd <= 0 && allowReaction) {
+      blessingThunderCd = 0.8;
+      addBoltFX(e.x, e.y, e.z, 20, 0xc48aff, 0.38);
+      after(0.05, () => { if (!e.dead) damageEnemy(e, ah.atk * 1.65, 'electro', 2, e.x, e.z, false, false); });
+    }
+  }
+  if (bless.includes('bl_meteor_combo') && allowReaction && G.combo > 0 && G.combo % 5 === 0 && blessingMeteorStep !== G.combo) {
+    blessingMeteorStep = G.combo;
+    addColumn(e.x, e.y, e.z, 1.8, 12, 0xff3c0a, 0xffe46b, 0.65);
+    addDome(e.x, e.y, e.z, 4.8, 0xff8032, 0.45);
+    after(0.08, () => aoePlayer(e.x, e.z, 5.2, ah.atk * 2.5, 'pyro', 7, true));
   }
 
   if (e.shield > 0) {
@@ -992,31 +1063,39 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
     shake: (s) => (G.shake = Math.max(G.shake, s)),
   }) : { dmg: Math.round(dmg), reaction: null, color: elType ? ELEMENTS[elType].color : '#ffffff' };
   dmg = Math.round(react.dmg);
+  // Ghi nhận DPS trực tiếp & kỷ lục Max Hit!
+  G.dpsLog.push({ t: G.t, dmg });
+  G.dpsLastHitAt = G.t;
+  if (dmg > (G.stats.maxHit || 0)) G.stats.maxHit = dmg;
   e.hp -= dmg;
+  if (e.dummy) {
+    if (e.hp <= 1) { e.hp = e.maxHp; addFloat(e.x, e.y + 2.9, e.z, 'RESET MỘC NHÂN!', '#7ef7cc', 'react'); }
+    if (heavy && !e.stunT) { e.stunT = 2.0; addFloat(e.x, e.y + 2.6, e.z, '💫 CÓ THỂ [X]!', '#ffe46b'); }
+  }
   if (ah.lifesteal > 0 && ah.hp > 0 && ah.hp < ah.maxHp) {
     ah.hp = Math.min(ah.maxHp, ah.hp + Math.max(1, Math.round(dmg * ah.lifesteal)));
   }
   if (heavy && hasSet4(ah, 'Huyết Hỏa Hấp Huyết')) e.burning = Math.max(e.burning || 0, 3.0);
   const color = react.reaction ? react.color : (elType ? ELEMENTS[elType].color : '#ffffff');
-  addFloat(e.x + rand(-0.4, 0.4), e.y + ((e.type === 'boss' || e.type === 'event_overlord') ? 5.5 : 2.1), e.z, `${dmg}`, color, crit ? 'crit' : '');
+  addFloat(e.x + rand(-0.4, 0.4), e.y + (isBossLike ? 5.5 : 2.1), e.z, `${dmg}`, color, crit ? 'crit' : '');
   if (react.reaction) {
     G.stats.reactions = (G.stats.reactions || 0) + 1;
+    G.introCharge = Math.min(100, (G.introCharge || 0) + 18);
     addFloat(e.x, e.y + 2.8, e.z, react.reaction, react.color, 'react'); UI.showReaction(react.reaction, react.color); G.hitStop = Math.max(G.hitStop, 0.036);
   }
   const dx = e.x - sx, dz = e.z - sz, d = Math.hypot(dx, dz) || 1;
-  const isBossLike = e.type === 'boss' || e.type === 'event_overlord';
-  if (!isBossLike) { e.vx += (dx / d) * kb; e.vz += (dz / d) * kb; }
-  if (heavy && e.hp > 0) {
+  if (!isBossLike && !e.dummy) { e.vx += (dx / d) * kb; e.vz += (dz / d) * kb; }
+  if (heavy && e.hp > 0 && !e.dummy) {
     if (!isBossLike) {
       const wasStun = (e.stunT || 0) > 0.1;
-      e.stunT = Math.max(e.stunT || 0, 0.95);
+      e.stunT = Math.max(e.stunT || 0, 1.35);
       e.windupT = 0;
-      if (!wasStun) { addFloat(e.x, e.y + 2.55, e.z, '💫 CHOÁNG!', '#ffe46b'); notifyEventProgress('stun'); }
+      if (!wasStun) { addFloat(e.x, e.y + 2.55, e.z, '💫 CHOÁNG [X]!', '#ffe46b'); notifyEventProgress('stun'); }
     } else {
       e.poise = (e.poise || 0) + 34;
       if (e.poise >= 100) {
-        e.poise = 0; e.stunT = 1.65; e.windupT = 0;
-        UI.showReaction('PHÁ THẾ BOSS · CHOÁNG!', '#ffe46b');
+        e.poise = 0; e.stunT = 2.15; e.windupT = 0;
+        UI.showReaction('PHÁ THẾ BOSS · [X] KẾT LIỄU!', '#ffe46b');
         addFloat(e.x, e.y + 5.8, e.z, '💫 PHÁ THẾ!', '#ffe46b', 'react');
         SFX.play('stun'); notifyEventProgress('stun');
       }
@@ -1024,11 +1103,14 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
   }
   SFX.play('hit');
 
+  if (e.dummy) return;
   if (e.hp <= 0) {
     e.dead = true; scene.remove(e.model.root); e.hpNode?.remove();
     if (e.iceCage) { scene.remove(e.iceCage); disposeObj(e.iceCage); e.iceCage = null; }
     if (e.stunHalo) { scene.remove(e.stunHalo); disposeObj(e.stunHalo); e.stunHalo = null; }
     burst(e.x, e.y + 1.2, e.z, e.el ? ELEMENTS[e.el].hex : 0xffe082, 22, 6);
+    if (G.lockTarget === e) G.lockTarget = null;
+    if (e.abyssId) { onAbyssEnemyKilled(e); return; }
     const ed = ENEMY_DEFS[e.type];
     const treasLv = getPassiveLevel(G, 'ps_treasure');
     const treasMult = 1 + (treasLv > 0 ? (0.30 + (treasLv - 1) * 0.10) : 0);
@@ -1036,7 +1118,6 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
     G.kills++; addArXp(e.arReward || ed.ar);
     spawnEnergyParticles(e.x, e.y + 0.8, e.z, e.el || 'anemo', 2);
     if (ed.drops) ed.drops.forEach((it) => (G.bag[it] = (G.bag[it] || 0) + 1));
-    // Tỷ lệ rơi thêm Thánh Di Vật & nguyên liệu hiếm tăng theo Cấp Thế Giới (WL) & Nội tại Thợ Săn Kho Báu!
     const rareChance = (ed.boss ? 1.0 : ed.elite ? 0.38 : 0.08) + (G.power?.wl || 0) * 0.04 + (treasLv > 0 ? 0.12 : 0);
     if (Math.random() < rareChance) {
       const star = (ed.boss || (G.power?.wl || 0) >= 3 && Math.random() < 0.45) ? 5 : 4;
@@ -1062,13 +1143,12 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
         activeLey = null;
       }
     }
-    if (G.lockTarget === e) G.lockTarget = null;
     if (e.type === 'boss') {
       G.flags.bossDead = true; G.stats.bossKills = (G.stats.bossKills || 0) + 1; G.stats.dvalosKills = (G.stats.dvalosKills || 0) + 1; G.primo += 640;
       bossRespawnT = 45;
       UI.toast('🐉 Hạ gục Cổ Long Dvalos! +640★, +Lõi Cổ Long &amp; TDV 5★ (Boss hồi sinh sau 45s)!', 'gold'); SFX.play('wish5');
     }
-    if (e.type === 'event_overlord') {
+    if (e.type === 'event_overlord' || e.type === 'abyss_sovereign') {
       G.flags.overlordDead = true; G.stats.bossKills = (G.stats.bossKills || 0) + 1;
     }
     if (e.eventId) onEventEnemyKilled(e);
@@ -1110,7 +1190,7 @@ function triggerElectroRingProc() {
 
 function normalAttack() {
   if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
-  G.p.blocking = false;
+  G.p.blocking = false; G.mountOn = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
   if (!G.p.grounded && !G.p.swimming && G.p.y - getWalkHeight(G.p.x, G.p.z) > 2.2) {
     // Plunging Attack! (Đòn Đáp Đất!)
@@ -1162,7 +1242,7 @@ function normalAttack() {
 
 function chargedAttack() {
   if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
-  G.p.blocking = false;
+  G.p.blocking = false; G.mountOn = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
   if (G.stam < 18 || ah.hp <= 0) return;
   autoFaceNearest(12); flashSkillLight(ELEMENTS[def.el].hex, 4.0);
@@ -1198,7 +1278,7 @@ function chargedAttack() {
 /* ----- Kỹ Năng E: Nhấn Nhanh vs Giữ Lâu — 8 tướng, mỗi người một phong cách + ánh sáng + camera riêng! ----- */
 function useSkillE(isHold = false) {
   if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
-  G.p.blocking = false;
+  G.p.blocking = false; G.mountOn = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.eCd > 0 || ah.hp <= 0) return;
   autoFaceNearest(14); flashSkillLight(elH, 8.0);
@@ -1328,14 +1408,14 @@ function useSkillE(isHold = false) {
 /* ----- Kỹ Năng Nộ Q: Tồn tại ngoài sân — mỗi tướng 1 màn trình diễn điện ảnh riêng (ánh sáng + camera + hậu kỳ!) ----- */
 function useSkillQ() {
   if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
-  G.p.blocking = false;
+  G.p.blocking = false; G.mountOn = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.qCd > 0 || ah.energy < def.qCost || ah.hp <= 0) return;
   autoFaceNearest(18); flashSkillLight(elH, 15); G.hitStop = 0.056;
   G.p.qPoseT = 0.78; G.p.burstZoomT = 0.90; G.p.burstDimT = 1.05;
   triggerBurstFlash(elH, def.name, def.qName, def.el);
   skillCam('q', def.id, elH, false);
-  ah.qCd = def.qCd * talCdMult(ah, 'q');
+  ah.qCd = def.qCd * talCdMult(ah, 'q') * (G.abyssRun?.blessings?.includes('bl_cd_haste') ? 0.65 : 1);
   ah.energy = hasSet4(ah, 'Bóng Hình Phong Thần') ? Math.round(def.qCost * 0.25) : 0;
   G.p.invuln = 1.3; G.shake = 1.0;
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw), yaw = G.p.yaw;
@@ -1398,9 +1478,390 @@ function useSkillQ() {
   }
 }
 
+function getDps() {
+  const cutoff = G.t - 4.0;
+  G.dpsLog = G.dpsLog.filter((x) => x.t >= cutoff);
+  if (!G.dpsLog.length) return 0;
+  const sum = G.dpsLog.reduce((a, b) => a + b.dmg, 0);
+  const span = Math.max(1.0, Math.min(4.0, G.t - G.dpsLog[0].t + 0.35));
+  return Math.round(sum / span);
+}
+
+/* ----- ĐÒN KẾT LIỄU TUYỆT KỸ [X] (EXECUTION FINISHER) ----- */
+function getFinisherTarget() {
+  let best = null, bestD = 12.5;
+  for (const e of G.enemies) {
+    if (e.dead || !((e.stunT || 0) > 0 || (e.frozen || 0) > 0)) continue;
+    if (G.abyssRun ? !e.abyssId : !!e.abyssId) continue;
+    const d = Math.hypot(e.x - G.p.x, e.z - G.p.z);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  return best;
+}
+function triggerFinisher() {
+  if (G.state !== 'play' || G.p.stunT > 0) return;
+  const tgt = getFinisherTarget();
+  if (!tgt) { UI.toast('Cần quái đang <b>Choáng</b> hoặc <b>Đóng Băng</b> trong tầm 12m để Kết Liễu [X]!', ''); return; }
+  G.mountOn = false; G.p.blocking = false;
+  const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
+  const dirX = (G.p.x - tgt.x) / (Math.hypot(G.p.x - tgt.x, G.p.z - tgt.z) || 1);
+  const dirZ = (G.p.z - tgt.z) / (Math.hypot(G.p.x - tgt.x, G.p.z - tgt.z) || 1);
+  G.p.x = tgt.x + dirX * (tgt.r + 1.5);
+  G.p.z = tgt.z + dirZ * (tgt.r + 1.5);
+  G.p.y = getWalkHeight(G.p.x, G.p.z);
+  G.p.yaw = Math.atan2(tgt.x - G.p.x, tgt.z - G.p.z);
+  G.p.invuln = 0.95; G.p.qPoseT = 0.55; G.hitStop = 0.065;
+  const king = G.abyssRun?.blessings?.includes('bl_finisher_king');
+  const finDmg = ah.atk * (king ? 7.56 : 4.2);
+  addSlashArc(tgt.x, tgt.y + 1.4, tgt.z, G.p.yaw, 1.2, 8.8, 0.48, 0xffe46b, -Math.PI / 2, 0.6, 5.8);
+  addSlashArc(tgt.x, tgt.y + 1.5, tgt.z, G.p.yaw, 1.2, 8.8, 0.48, elH, -Math.PI / 2, -0.6, 5.8);
+  addColumn(tgt.x, tgt.y, tgt.z, 2.2, 16, elH, 0xffe46b, 0.72);
+  addDome(tgt.x, tgt.y, tgt.z, king ? 9.5 : 6.2, 0xffe46b, 0.62);
+  burst(tgt.x, tgt.y + 1.6, tgt.z, 0xffe46b, 38, 12);
+  castLight('strike', 0xffe46b, 26, tgt.x, tgt.y + 3.2, tgt.z, 42);
+  camKick({ rumble: 1.05, fov: -7.5, roll: 0.08, radial: 0.16, aberr: 0.025, flash: [0xffe46b, 0.45], slow: [0.18, 0.28], bloom: 0.45 });
+  SFX.play('finisher');
+  UI.showReaction('⚡ KẾT LIỄU TUYỆT KỸ!', '#ffe066');
+  G.stats.finishers = (G.stats.finishers || 0) + 1;
+  G.introCharge = Math.min(100, (G.introCharge || 0) + 30);
+  ah.hp = Math.min(ah.maxHp, ah.hp + ah.maxHp * 0.15);
+  ah.energy = Math.min(def.qCost, ah.energy + 25);
+  G.stam = Math.min(G.maxStam, G.stam + 35);
+  if (king) {
+    ah.eCd = 0;
+    G.enemies.forEach((o) => {
+      if (!o.dead && !o.dummy && (G.abyssRun ? !!o.abyssId : !o.abyssId) && Math.hypot(o.x - tgt.x, o.z - tgt.z) < 9.0) {
+        damageEnemy(o, finDmg, def.el, 12, G.p.x, G.p.z, false, true, { forceCrit: true });
+      }
+    });
+  } else {
+    damageEnemy(tgt, finDmg, def.el, 12, G.p.x, G.p.z, false, true, { forceCrit: true });
+  }
+}
+
+/* ----- NGỰ KIẾM TINH HÀ [Z] (ASTRAL HOVER-BLADE MOUNT) ----- */
+function toggleMount() {
+  if (G.state !== 'play' || G.p.stunT > 0) return;
+  if (G.abyssRun && !G.mountOn) { UI.toast('Không thể Ngự Kiếm bên trong La Hoàn Thâm Cảnh!', 'rare'); return; }
+  G.mountOn = !G.mountOn;
+  G.p.blocking = false; G.p.gliding = false;
+  if (hoverBladeMesh) hoverBladeMesh.visible = G.mountOn;
+  SFX.play(G.mountOn ? 'mount' : 'ui');
+  addRing(G.p.x, G.p.y + 0.25, G.p.z, 4.2, 0.45, 0x6ef7ff);
+  burst(G.p.x, G.p.y + 0.6, G.p.z, 0x6ef7ff, 18, 6);
+  UI.toast(G.mountOn ? '⚔ <b>Ngự Kiếm Tinh Hà</b>! Giữ Shift tăng tốc · Space phóng lên không!' : 'Đã thu hồi Tinh Kiếm Phi Hành.', G.mountOn ? 'gold' : '');
+}
+
+/* ----- HỆ THỐNG THỜI TIẾT ĐỘNG [Y] ----- */
+function setWeather(mode) {
+  const keysW = Object.keys(WEATHER_MODES);
+  const next = mode && WEATHER_MODES[mode] ? mode : keysW[(keysW.indexOf(G.weather) + 1) % keysW.length];
+  G.weather = next; G.weatherT = 120;
+  refreshPowerAndScaleWorld(false);
+  const info = WEATHER_MODES[next];
+  UI.toast(`${info.icon} Thời tiết: <b>${info.name}</b> — ${info.buff}`, 'good');
+  if (next === 'storm') SFX.play('thunder'); else SFX.play('ui');
+}
+
+function updateWeather(dt) {
+  G.weatherT -= dt;
+  if (G.weatherT <= 0 && !G.abyssRun) {
+    const pool = ['clear', 'clear', 'rain', 'meteor', 'snow', 'storm'];
+    G.weather = pick(pool); G.weatherT = 110;
+    refreshPowerAndScaleWorld(false);
+  }
+  if (!weatherField) return;
+  const w = G.weather;
+  if (w === 'clear') { weatherField.visible = false; return; }
+  weatherField.visible = true;
+  const { count, meta, pos, mat } = weatherField.userData;
+  const px = G.p.x, py = G.p.y, pz = G.p.z;
+  let color = 0xaadfff, opacity = 0.55, vx = -2.2, vy = -26, len = 1.65;
+  if (w === 'storm') { color = 0x8cc0ff; opacity = 0.72; vx = -7.5; vy = -34; len = 2.4; }
+  else if (w === 'snow') { color = 0xf2fbff; opacity = 0.78; vx = -1.6; vy = -4.2; len = 0.24; }
+  else if (w === 'meteor') { color = 0xffe49c; opacity = 0.85; vx = -12; vy = -16; len = 3.2; }
+  mat.color.setHex(color); mat.opacity = opacity;
+  for (let i = 0; i < count; i++) {
+    const m = meta[i];
+    const mult = w === 'meteor' ? (i < 42 ? 1.5 : 0) : m.spd;
+    m.x += vx * mult * dt; m.y += vy * mult * dt;
+    if (m.y < -2 || m.x < -34) {
+      m.x = (Math.random() - 0.5) * 64 + (w === 'storm' ? 8 : 0);
+      m.y = 18 + Math.random() * 14;
+      m.z = (Math.random() - 0.5) * 64;
+    }
+    const base = i * 6;
+    if (mult <= 0) { pos[base] = pos[base + 1] = pos[base + 2] = pos[base + 3] = pos[base + 4] = pos[base + 5] = -9999; continue; }
+    const rx = px + m.x, ry = py + m.y, rz = pz + m.z;
+    const dx = vx * 0.04 * len, dy = vy * 0.04 * len;
+    pos[base] = rx; pos[base + 1] = ry; pos[base + 2] = rz;
+    pos[base + 3] = rx - dx; pos[base + 4] = ry - dy; pos[base + 5] = rz;
+  }
+  weatherField.geometry.attributes.position.needsUpdate = true;
+
+  if (G.state === 'play' && (w === 'rain' || w === 'storm')) {
+    weatherAuraT -= dt;
+    if (weatherAuraT <= 0) {
+      weatherAuraT = 3.5;
+      G.enemies.forEach((e) => {
+        if (!e.dead && !e.dummy && Math.hypot(e.x - px, e.z - pz) < 28 && !e.aura) { e.aura = 'hydro'; e.auraT = 7; }
+      });
+    }
+  }
+  if (G.state === 'play' && w === 'storm') {
+    weatherBoltT -= dt;
+    if (weatherBoltT <= 0) {
+      weatherBoltT = 5.5;
+      SFX.play('thunder');
+      const tg = G.enemies.find((e) => !e.dead && !e.dummy && (G.abyssRun ? !!e.abyssId : !e.abyssId) && Math.hypot(e.x - px, e.z - pz) < 26);
+      if (tg) {
+        addBoltFX(tg.x, tg.y, tg.z, 26, 0xc48aff, 0.55);
+        damageEnemy(tg, (G.party[G.activeIdx]?.atk || 100) * 1.4, 'electro', 4, tg.x, tg.z, false, true);
+      } else {
+        addBoltFX(px + rand(-22, 22), py, pz + rand(-22, 22), 28, 0xb8d8ff, 0.45);
+      }
+    }
+  }
+}
+
+/* ----- LA HOÀN THÂM CẢNH (12 TẦNG) & THÁP VÔ TẬN + PHƯỚC LÀNH ROGUELITE + THÀNH TỰU ----- */
+function openBlessingDraft(title, sub, ownedIds, onPick, onCancel) {
+  const modal = $('#blessing-modal'), tEl = $('#bl-title'), sEl = $('#bl-sub'), cardsEl = $('#bl-cards'), cancelBtn = $('#bl-cancel');
+  if (!modal || !cardsEl) return onPick?.(ABYSS_BLESSINGS[0]);
+  unlockMouse();
+  const prevState = G.state; G.state = 'panel';
+  tEl.textContent = title; sEl.textContent = sub;
+  const choices = rollBlessingChoices(ownedIds, 3);
+  cardsEl.innerHTML = choices.map((b) => `<button class="bl-card" style="--bc:${b.color}" data-bid="${b.id}">
+    <span class="bl-tier">HẠNG ${b.tier}</span>
+    <svg class="ic lg" style="color:${b.color}"><use href="#i-${b.icon}"/></svg>
+    <b>${b.name}</b>
+    <span>${b.desc}</span>
+  </button>`).join('');
+  modal.classList.remove('hidden');
+  cardsEl.querySelectorAll('[data-bid]').forEach((btn) => {
+    btn.onclick = () => {
+      modal.classList.add('hidden');
+      G.state = prevState === 'panel' ? 'play' : 'play';
+      SFX.play('wish4');
+      onPick?.(choices.find((c) => c.id === btn.dataset.bid));
+    };
+  });
+  cancelBtn.onclick = () => {
+    modal.classList.add('hidden');
+    G.state = 'play';
+    onCancel?.();
+  };
+}
+
+function setOverworldEnemiesVisible(vis) {
+  G.enemies.forEach((e) => { if (!e.dead && !e.abyssId) e.model.root.visible = vis; });
+}
+
+function cleanupAbyssVisuals() {
+  if (abyssArenaMesh) { scene.remove(abyssArenaMesh); disposeObj(abyssArenaMesh); abyssArenaMesh = null; }
+  for (let i = G.enemies.length - 1; i >= 0; i--) {
+    const e = G.enemies[i];
+    if (e.abyssId) {
+      scene.remove(e.model.root); e.hpNode?.remove();
+      if (e.iceCage) { scene.remove(e.iceCage); disposeObj(e.iceCage); }
+      if (e.stunHalo) { scene.remove(e.stunHalo); disposeObj(e.stunHalo); }
+      if (G.lockTarget === e) G.lockTarget = null;
+      G.enemies.splice(i, 1);
+    }
+  }
+  setOverworldEnemiesVisible(true);
+}
+
+function enterAbyssRun(runCfg, firstBlessing) {
+  if (liveEvent) cancelLiveEvent();
+  if (G.abyssRun) exitAbyss(false);
+  G.mountOn = false; if (hoverBladeMesh) hoverBladeMesh.visible = false;
+  const retPos = { x: G.p.x, y: G.p.y, z: G.p.z };
+  const uid = `ab_${Date.now().toString(36)}`;
+  const cx = VOID.x, cz = VOID.z, cy = getHeight(cx, cz);
+  abyssArenaMesh = makeAbyssArenaVisual(28);
+  abyssArenaMesh.position.set(cx, cy, cz);
+  scene.add(abyssArenaMesh);
+  setOverworldEnemiesVisible(false);
+  G.abyssRun = {
+    uid, mode: runCfg.mode, floor: runCfg.floor || 1, waveIdx: 0, waveNum: runCfg.waveNum || 1,
+    cx, cz, cy, radius: 28, timer: runCfg.timeLimit, elapsed: 0, timeLimit: runCfg.timeLimit,
+    def: runCfg.def, blessings: firstBlessing ? [firstBlessing.id] : [], rem: 0, retPos,
+  };
+  G.p.x = cx; G.p.z = cz + 14; G.p.y = getWalkHeight(G.p.x, G.p.z); G.p.vx = G.p.vy = G.p.vz = 0;
+  G.p.yaw = Math.PI;
+  G.roster.forEach((h) => { h.hp = h.maxHp; h.energy = getHeroDef(h.id).qCost; h.eCd = 0; h.qCd = 0; });
+  refreshPowerAndScaleWorld(false);
+  if (G.abyssRun.blessings.includes('bl_aegis_thorns')) {
+    const ah = G.party[G.activeIdx]; G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.6); G.shieldColor = 0xf5c452;
+  }
+  SFX.play('abyss');
+  addDome(cx, cy, cz, 26, 0xc48aff, 1.0);
+  spawnAbyssWave(G.abyssRun);
+  lockMouse();
+}
+
+function spawnAbyssWave(run) {
+  const types = run.mode === 'endless' ? run.def.enemies : (run.def.waves[run.waveIdx] || []);
+  run.rem = types.length;
+  const opts = { abyssId: run.uid, lvlAdd: run.def.lvlAdd, hpMult: run.def.hpMult, atkMult: run.def.atkMult };
+  types.forEach((tp, idx) => {
+    const a = (idx / Math.max(1, types.length)) * TAU - Math.PI / 2;
+    const rr = types.length === 1 ? 0 : 9.5;
+    const sx = run.cx + Math.cos(a) * rr, sz = run.cz + Math.sin(a) * rr - 3;
+    spawnEnemyInstance(tp, sx, sz, null, null, null, opts);
+    addColumn(sx, getHeight(sx, sz), sz, 1.6, 12, 0xc48aff, 0xffe46b, 0.9);
+  });
+  if (run.blessings.includes('bl_aegis_thorns')) {
+    const ah = G.party[G.activeIdx]; G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.6); G.shieldColor = 0xf5c452;
+  }
+  const title = run.mode === 'endless'
+    ? `THÁP VÔ TẬN · ĐỢT ${run.waveNum}${run.def.isBossWave ? ' (BOSS!)' : ''}`
+    : `TẦNG ${run.floor} · ĐỢT ${run.waveIdx + 1}/${run.def.waves.length}`;
+  UI.showReaction(title, '#e09cff');
+}
+
+function startAbyssFloor(floorNum) {
+  const def = ABYSS_FLOORS.find((f) => f.floor === floorNum);
+  if (!def) return;
+  UI.closePanel();
+  openBlessingDraft(
+    `La Hoàn Tầng ${def.floor}: ${def.name}`,
+    `Chọn 1 Phước Lành trước khi bước vào trận (${def.subtitle})!`,
+    [],
+    (bl) => enterAbyssRun({ mode: 'floor', floor: def.floor, def, timeLimit: def.timeLimit }, bl)
+  );
+}
+
+function startEndlessAbyss() {
+  const def = makeEndlessWaveDef(1);
+  UI.closePanel();
+  openBlessingDraft(
+    'Tháp Vô Tận · Khởi Đầu',
+    'Mỗi đợt thắng được chọn thêm 1 Phước Lành (tối đa 6) để build bá đạo!',
+    [],
+    (bl) => enterAbyssRun({ mode: 'endless', waveNum: 1, def, timeLimit: def.timeLimit }, bl)
+  );
+}
+
+function exitAbyss(restorePos = true, msg = '') {
+  if (!G.abyssRun) return;
+  const ret = G.abyssRun.retPos;
+  cleanupAbyssVisuals();
+  G.abyssRun = null;
+  refreshPowerAndScaleWorld(false);
+  if (restorePos && ret) {
+    G.p.x = ret.x; G.p.z = ret.z; G.p.y = Math.max(getWalkHeight(ret.x, ret.z), ret.y);
+    G.p.vx = G.p.vy = G.p.vz = 0;
+  }
+  if (msg) UI.toast(msg, 'rare');
+}
+
+function onAbyssEnemyKilled(e) {
+  const run = G.abyssRun;
+  if (!run || e.abyssId !== run.uid) return;
+  run.rem = Math.max(0, run.rem - 1);
+  if (run.rem > 0) return;
+
+  if (run.mode === 'endless') {
+    grantEventBundle(run.def.rewards, `Tháp Vô Tận Đợt ${run.waveNum}`);
+    if (run.waveNum > (G.abyss.endlessBest || 0)) G.abyss.endlessBest = run.waveNum;
+    G.party.forEach((h) => { if (h.hp > 0) h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.35); });
+    const nextWave = run.waveNum + 1;
+    const nextDef = makeEndlessWaveDef(nextWave);
+    saveGame(true);
+    SFX.play('wish5');
+    openBlessingDraft(
+      `Thắng Đợt ${run.waveNum}! Tiếp Đợt ${nextWave}`,
+      'Chọn thêm 1 Phước Lành cộng dồn (tối đa 6) cho đợt kế tiếp!',
+      run.blessings,
+      (bl) => {
+        if (!G.abyssRun) return;
+        G.abyssRun.waveNum = nextWave;
+        G.abyssRun.def = nextDef;
+        G.abyssRun.timer = nextDef.timeLimit;
+        G.abyssRun.timeLimit = nextDef.timeLimit;
+        if (bl && !G.abyssRun.blessings.includes(bl.id)) {
+          if (G.abyssRun.blessings.length >= 6) G.abyssRun.blessings.shift();
+          G.abyssRun.blessings.push(bl.id);
+        }
+        refreshPowerAndScaleWorld(false);
+        spawnAbyssWave(G.abyssRun);
+        lockMouse();
+      },
+      () => exitAbyss(true, `Đã dừng Tháp Vô Tận tại kỷ lục Đợt ${run.waveNum}!`)
+    );
+    return;
+  }
+
+  if (run.waveIdx + 1 < run.def.waves.length) {
+    run.waveIdx++;
+    after(0.9, () => { if (G.abyssRun && G.abyssRun.uid === run.uid) spawnAbyssWave(G.abyssRun); });
+    return;
+  }
+  const elap = run.elapsed;
+  const stars = elap <= run.def.time3 ? 3 : elap <= run.def.time2 ? 2 : 1;
+  const prevStars = G.abyss.stars[run.floor] || 0;
+  const firstClear = run.floor > (G.abyss.bestFloor || 0);
+  if (run.floor > (G.abyss.bestFloor || 0)) G.abyss.bestFloor = run.floor;
+  if (stars > prevStars) G.abyss.stars[run.floor] = stars;
+  if (firstClear || prevStars === 0) grantEventBundle(run.def.firstRewards, `La Hoàn Tầng ${run.floor} (${'★'.repeat(stars)})`);
+  else { G.mora += 1200; G.primo += 40; }
+  const finishedFloor = run.floor;
+  exitAbyss(true);
+  SFX.play('wish5');
+  saveGame(true);
+  UI.toast(`🏆 Chinh phục <b>Tầng ${finishedFloor}</b> đạt <b>${'★'.repeat(stars)}</b> (${Math.round(elap)}s)!`, 'gold');
+  UI.openPanel('abyss');
+}
+
+function updateAbyss(dt) {
+  const run = G.abyssRun;
+  if (!run) return;
+  run.timer -= dt;
+  run.elapsed += dt;
+  if (Math.hypot(G.p.x - run.cx, G.p.z - run.cz) > run.radius - 0.6) {
+    const dx = G.p.x - run.cx, dz = G.p.z - run.cz, d = Math.hypot(dx, dz) || 1;
+    G.p.x = run.cx + (dx / d) * (run.radius - 0.9);
+    G.p.z = run.cz + (dz / d) * (run.radius - 0.9);
+  }
+  if (run.blessings.includes('bl_energy_flood')) {
+    G.party.forEach((m) => { m.energy = Math.min(getHeroDef(m.id).qCost, m.energy + 6 * dt); });
+  }
+  if (blessingThunderCd > 0) blessingThunderCd -= dt;
+  if (run.timer <= 0) {
+    exitAbyss(true, '⏰ Hết thời gian! Đã rời La Hoàn Thâm Cảnh.');
+    UI.openPanel('abyss');
+  }
+}
+
+function claimAbyssStarMilestone(need) {
+  const m = ABYSS_STAR_MILESTONES.find((x) => x.need === need); if (!m) return;
+  if (G.abyss.claimedStarMilestones?.[need] || totalAbyssStars(G.abyss) < need) return;
+  if (!G.abyss.claimedStarMilestones) G.abyss.claimedStarMilestones = {};
+  G.abyss.claimedStarMilestones[need] = true;
+  grantEventBundle(m.rewards, m.name);
+  SFX.play('wish5'); saveGame(true);
+}
+
+function claimAchievement(achId) {
+  const a = ACHIEVEMENTS.find((x) => x.id === achId); if (!a) return;
+  if (G.achievements.claimed?.[achId]) return;
+  const pr = a.progress(G);
+  if (pr.cur < pr.max) return;
+  if (!G.achievements.claimed) G.achievements.claimed = {};
+  G.achievements.claimed[achId] = true;
+  G.primo += a.primo || 0; G.mora += a.mora || 0;
+  if (a.title) { G.story.title = a.title; UI.toast(`🏅 Danh hiệu mới: <b>${a.title}</b>!`, 'gold'); }
+  UI.toast(`🏆 Nhận thưởng Thành Tựu <b>${a.name}</b> (+${a.primo}★, +${a.mora} Mora)!`, 'gold');
+  SFX.play('wish5'); saveGame(true);
+}
+
 /* ----- THI TRIỂN 8 KỸ NĂNG CHỦ ĐỘNG CHẾ TẠO (Phím V / #btn-v) VỚI VFX 3D RIÊNG BIỆT! ----- */
 function useCraftedSkill() {
   if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
+  G.mountOn = false;
   const skId = G.skills?.active;
   if (!skId) { UI.toast('Chưa gắn Kỹ Năng Chế Tạo [V]! Nhấn <b>[K]</b> mở Lò Rèn -> Chế Tạo Kỹ Năng!', 'rare'); return; }
   if ((G.skills.activeCd || 0) > 0) return;
@@ -1673,6 +2134,17 @@ function buyEventShopItem(id) {
 
 /* ----- HỆ THỐNG BẠN ĐỒNG HÀNH DẪN ĐƯỜNG (TINH LINH LYRA) & TIA SÁNG DẪN ĐƯỜNG 3D ----- */
 function getGuideTarget() {
+  // 0) Ưu tiên tối thượng: La Hoàn Thâm Cảnh đang diễn ra!
+  if (G.abyssRun) {
+    const abEn = G.enemies.filter((e) => !e.dead && e.abyssId === G.abyssRun.uid)
+      .sort((a, b) => Math.hypot(a.x - G.p.x, a.z - G.p.z) - Math.hypot(b.x - G.p.x, b.z - G.p.z));
+    if (abEn.length) {
+      return {
+        x: abEn[0].x, z: abEn[0].z, label: abEn[0].name, color: 0xc48aff,
+        tip: abEn[0].stunT > 0 ? 'Nhấn [X] ngay để tung KẾT LIỄU TUYỆT KỸ!' : `Hạ gục ${abEn[0].name} trước khi hết giờ La Hoàn!`,
+      };
+    }
+  }
   // 1) Ưu tiên cao nhất: Sự Kiện Thế Giới 3D đang diễn ra!
   if (liveEvent) {
     if (liveEvent.id === 'meteor_rush') {
@@ -1960,7 +2432,8 @@ function buildSaveSnapshot() {
   return {
     v: 4,
     ar: G.ar, arXp: G.arXp, primo: G.primo, mora: G.mora, orbsTaken: G.orbsTaken, maxStam: G.maxStam,
-    wish: G.wish, kills: G.kills, bag: G.bag, artBag: G.artBag, skills: G.skills, events: G.events, stats: G.stats,
+    wish: G.wish, kills: G.kills, bag: G.bag, artBag: G.artBag, skills: G.skills, events: G.events,
+    abyss: G.abyss, achievements: G.achievements, stats: G.stats,
     qDone: G.qDone, flags: G.flags, story: G.story,
     px: G.p.x, pz: G.p.z,
     wps: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.wps || world.waypoints.map((w) => w.unlocked)) : world.waypoints.map((w) => w.unlocked),
@@ -2040,7 +2513,9 @@ function applyAccountData(bundle) {
     G.artBag = Array.isArray(d.artBag) ? d.artBag.map((a) => ({ ...a })) : [];
     G.skills = Object.assign(defaultSkillsState(), d.skills || {});
     G.events = Object.assign(defaultEventsState(), d.events || {});
-    G.stats = Object.assign({ craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 }, d.stats || {});
+    G.abyss = Object.assign(defaultAbyssState(), d.abyss || {});
+    G.achievements = Object.assign(defaultAchievementsState(), d.achievements || {});
+    G.stats = Object.assign({ craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0, maxHit: 0, maxCombo: 0, finishers: 0 }, d.stats || {});
     G.qDone = d.qDone || {}; G.flags = d.flags || {};
     G.wish = Object.assign(defaultWishState(), d.wish || {});
     G.story = Object.assign(defaultStoryState(prof?.display_name || 'Lữ Khách'), d.story || {});
@@ -2134,6 +2609,7 @@ function updateCoopBanner() {
 }
 
 async function joinFriendWorld(codeOrUid) {
+  if (G.abyssRun) exitAbyss(true);
   await saveGame(true);
   const { world: hostWorld, host } = await lookupWorldByCodeOrUid(codeOrUid);
   if (hostWorld.owner_id === CLOUD.user?.id) {
@@ -2153,6 +2629,7 @@ async function joinFriendWorld(codeOrUid) {
 
 async function returnHomeWorld() {
   if (!CLOUD.myWorld) return;
+  if (G.abyssRun) exitAbyss(true);
   CLOUD.activeWorld = CLOUD.myWorld;
   CLOUD.isGuest = false;
   applyWorldStateToScene(CLOUD.myWorld.world_state);
@@ -2163,15 +2640,16 @@ async function returnHomeWorld() {
 }
 
 async function handleLogout() {
+  if (G.abyssRun) exitAbyss(false);
   cleanupLiveEventVisuals();
   await saveGame(true);
   await coop?.leaveChannel();
   coop?.stopInviteListener();
   await logoutAccount();
   unlockMouse();
-  G.state = 'auth';
+  G.state = 'auth'; G.mountOn = false; if (hoverBladeMesh) hoverBladeMesh.visible = false;
   G.p.blocking = false; G.p.stunT = 0; G.combo = 0; G.comboT = 0; G.counterBoostT = 0;
-  ['#hud', '#title', '#coop-banner', '#coop-chat', '#guard-chip', '#stun-chip', '#combo-chip', '#counter-chip', '#stam-wheel', '#lock-reticle', '#charge-ring', '#lock-hint', '#reticle', '#quest-marker', '#lyra-tip', '#event-banner', '#bossbar']
+  ['#hud', '#title', '#coop-banner', '#coop-chat', '#guard-chip', '#stun-chip', '#combo-chip', '#dps-chip', '#intro-chip', '#finisher-chip', '#counter-chip', '#stam-wheel', '#lock-reticle', '#charge-ring', '#lock-hint', '#reticle', '#quest-marker', '#lyra-tip', '#event-banner', '#abyss-banner', '#bossbar', '#blessing-modal']
     .forEach((sel) => $(sel)?.classList.add('hidden'));
   $('#auth-screen').classList.remove('hidden');
   UI.toast('Đã đăng xuất khỏi tài khoản.', '');
@@ -2291,6 +2769,9 @@ const UI = createUI({
   startWorldEvent, cancelLiveEvent, claimEventMilestone, buyEventShopItem,
   getLiveEvent: () => liveEvent,
   getGuideTarget,
+  startAbyssFloor, startEndlessAbyss, exitAbyss: () => exitAbyss(true, 'Đã rời La Hoàn Thâm Cảnh.'),
+  claimAbyssStarMilestone, claimAchievement, getAbyssRun: () => G.abyssRun,
+  setWeather, toggleMount, triggerFinisher, getFinisherTarget, getDps,
   replayStoryAct: (act) => {
     if (!act) return;
     UI.playStoryScene(`${act.chapter} · ${act.title}`, act.introLines, () => {});
@@ -2345,6 +2826,12 @@ function handleJumpOrGlide() {
   if (G.state !== 'play' || G.p.stunT > 0) return;
   G.p.blocking = false;
   if (G.p.climbing) { G.p.climbing = false; G.p.vy = 10.5; G.p.grounded = false; SFX.play('jump'); return; }
+  if (G.mountOn) {
+    G.mountOn = false; if (hoverBladeMesh) hoverBladeMesh.visible = false;
+    G.p.vy = 18.0; G.p.grounded = false; G.p.gliding = true;
+    addRing(G.p.x, G.p.y + 0.2, G.p.z, 3.8, 0.42, 0x6ef7ff); SFX.play('glide');
+    return;
+  }
   if (G.p.grounded || G.p.swimming) { G.p.vy = 10.8; G.p.grounded = false; G.p.swimming = false; G.p.gliding = false; addRing(G.p.x, G.p.y, G.p.z, 2.5, 0.38, 0xe8ffef); burst(G.p.x, G.p.y + 0.15, G.p.z, 0xd8f7b8, 8, 4); SFX.play('jump'); }
   else if (!G.p.gliding && G.stam > 4) { G.p.gliding = true; G.p.vy = Math.max(-1.6, G.p.vy); addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex); burst(G.p.x, G.p.y + 1.0, G.p.z, 0xffffff, 14, 6); SFX.play('glide'); }
   else if (G.p.gliding) G.p.gliding = false;
@@ -2360,7 +2847,7 @@ function updatePlayer(dt) {
   if (G.skills?.activeCd > 0) G.skills.activeCd = Math.max(0, G.skills.activeCd - dt);
   const enLv = getPassiveLevel(G, 'ps_energy_surge');
   if (enLv > 0 && ahCur) ahCur.energy = Math.min(getHeroDef(ahCur.id).qCost, ahCur.energy + (1.2 + (enLv - 1) * 0.35) * dt);
-  if (bossRespawnT > 0) {
+  if (bossRespawnT > 0 && !G.abyssRun) {
     bossRespawnT -= dt;
     if (bossRespawnT <= 0 && (!G.boss || G.boss.dead)) {
       G.boss = spawnEnemyInstance('boss', VOID.x, VOID.z - 2);
@@ -2412,7 +2899,41 @@ function updatePlayer(dt) {
   if (p.climbing) {
     p.vy = 6.2; p.y += p.vy * dt; p.gliding = false; p.grounded = false;
     G.stam = Math.max(0, G.stam - 14 * dt); if (G.stam <= 0) p.climbing = false;
+  } else if (G.mountOn) {
+    const boost = !!(keys.shift && moving && G.stam > 2);
+    const spM = ahCur?.speedMult || 1.0;
+    const speed = (boost ? 34.0 : 24.0) * spM;
+    p.vx = lerp(p.vx, mx * speed, clamp(dt * 8.5, 0, 1));
+    p.vz = lerp(p.vz, mz * speed, clamp(dt * 8.5, 0, 1));
+    p.x = clamp(p.x + p.vx * dt, -100000, 100000); p.z = clamp(p.z + p.vz * dt, -100000, 100000);
+    for (const c of world.colliders) {
+      if (p.y >= c.h) continue;
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), minD = c.r + 0.7;
+      if (d < minD && d > 0.001) { p.x = c.x + (dx / d) * minD; p.z = c.z + (dz / d) * minD; }
+    }
+    const groundY = Math.max(getWalkHeight(p.x, p.z), WATER_Y + 0.15);
+    p.y = lerp(p.y, groundY + 0.78 + Math.sin(G.t * 4.5) * 0.12, clamp(dt * 12, 0, 1));
+    p.vy = 0; p.grounded = true; p.gliding = false; p.swimming = false;
+    if (boost) G.stam = Math.max(0, G.stam - 6 * dt);
+    else G.stam = Math.min(G.maxStam, G.stam + 18 * dt);
+    if (moving) {
+      p.yaw = lerpAngle(p.yaw, Math.atan2(mx, mz), dt * 10);
+      footDustT -= dt;
+      if (footDustT <= 0) {
+        footDustT = boost ? 0.06 : 0.13;
+        burst(p.x - Math.sin(p.yaw) * 1.4, p.y - 0.15, p.z - Math.cos(p.yaw) * 1.4, boost ? 0xffe48c : 0x6ef7ff, 3, 2.5);
+        if (boost) addDashRing(p.x - Math.sin(p.yaw) * 1.2, p.y - 0.1, p.z - Math.cos(p.yaw) * 1.2, p.yaw, 0x6ef7ff);
+      }
+    }
+    if (hoverBladeMesh) {
+      hoverBladeMesh.visible = true;
+      hoverBladeMesh.position.set(p.x, p.y - 0.08, p.z);
+      hoverBladeMesh.rotation.set(moving ? (boost ? 0.1 : 0.04) : 0, p.yaw, 0);
+      if (hoverBladeMesh.userData.halo) hoverBladeMesh.userData.halo.rotation.z = G.t * 3.8;
+      (hoverBladeMesh.userData.thrusters || []).forEach((th) => th.scale.set(1, boost ? 1.75 : 1.0, 1));
+    }
   } else {
+    if (hoverBladeMesh && hoverBladeMesh.visible) hoverBladeMesh.visible = false;
     const spM = ahCur?.speedMult || 1.0;
     const speed = stunned ? 0 : p.dashT > 0 ? 22 * spM : blocking ? 2.8 : p.gliding ? 11.5 * spM : sprinting ? 13.5 * spM : p.swimming ? 6.2 : 8.2 * spM;
     p.vx = lerp(p.vx, mx * speed, clamp(dt * (stunned ? 5 : p.gliding ? 4.5 : 11), 0, 1));
@@ -2497,7 +3018,7 @@ function updatePlayer(dt) {
     moving, sprinting, gliding: p.gliding, climbing: p.climbing, swimming: p.swimming,
     atkAnim: p.atkAnim, atkStyle: p.atkStyle, plunging: p.plunging, qPoseT: p.qPoseT,
     eHoldActive: eHold.active, spin: p.spin, counterBoostT: G.counterBoostT,
-    blocking, guardHeat: clamp(1 - G.stam / G.maxStam, 0, 1), stunned,
+    blocking, guardHeat: clamp(1 - G.stam / G.maxStam, 0, 1), stunned, mounting: G.mountOn,
   };
   if (hm.isGlb) animateRealisticHero(hm, G.t, dt, stObj);
   else animateAnimeHero(hm, G.t, stObj);
@@ -2530,10 +3051,13 @@ function hurtPlayer(rawDmg, opts = {}) {
   if (G.p.blocking && G.p.stunT <= 0) {
     if (G.t - G.p.blockStartT <= 0.24) {
       G.stats.parries = (G.stats.parries || 0) + 1;
+      G.introCharge = Math.min(100, (G.introCharge || 0) + 35);
       notifyEventProgress('parry');
-      G.p.invuln = 0.65; G.counterBoostT = hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 5.0 : 4.0;
+      const hasParryGod = !!G.abyssRun?.blessings?.includes('bl_parry_god');
+      G.p.invuln = 0.65; G.counterBoostT = hasParryGod ? 6.0 : hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 5.0 : 4.0;
       G.stam = Math.min(G.maxStam, G.stam + 22);
-      ah.energy = Math.min(def.qCost, ah.energy + Math.round(18 * (ah.er || 1)));
+      ah.energy = Math.min(def.qCost, ah.energy + Math.round((hasParryGod ? def.qCost * 0.35 : 18) * (ah.er || 1)));
+      if (hasParryGod) aoePlayer(G.p.x, G.p.z, 8.5, ah.atk * 3.8, def.el, 12, true);
       addHitSpark(G.p.x, G.p.y + 1.35, G.p.z, 0xffe46b, true);
       addDome(G.p.x, G.p.y, G.p.z, 5.2, 0xffe46b, 0.52);
       addGroundWave(G.p.x, G.p.y, G.p.z, G.p.yaw, 7.5, 0xffe46b, TAU, 0.5);
@@ -2555,9 +3079,12 @@ function hurtPlayer(rawDmg, opts = {}) {
         }
       }
       if (attackerEnemy && !attackerEnemy.dead) {
-        attackerEnemy.stunT = Math.max(attackerEnemy.stunT || 0, 1.85);
+        const isChargeBoss = attackerEnemy.dashChargeT > 0;
+        attackerEnemy.dashChargeT = 0;
+        attackerEnemy.poise = (attackerEnemy.poise || 0) + (isChargeBoss ? 65 : 28);
+        attackerEnemy.stunT = Math.max(attackerEnemy.stunT || 0, isChargeBoss ? 2.4 : 1.85);
         attackerEnemy.windupT = 0;
-        addFloat(attackerEnemy.x, attackerEnemy.y + 2.6, attackerEnemy.z, '💫 BỊ PARRY!', '#ffe46b', 'react');
+        addFloat(attackerEnemy.x, attackerEnemy.y + 2.6, attackerEnemy.z, isChargeBoss ? '💫 PHÁ LAO · CHOÁNG!' : '💫 BỊ PARRY [X]!', '#ffe46b', 'react');
       }
       if (pvpFromId) coop?.sendPvpParried(pvpFromId, G.p.x, G.p.y, G.p.z);
       coop?.sendPvpGuardFx('parry', G.p.x, G.p.y, G.p.z);
@@ -2594,7 +3121,7 @@ function hurtPlayer(rawDmg, opts = {}) {
     }
   } else {
     // 2) Không đỡ: Khiên nguyên tố hấp thụ trước, sau đó trừ HP & tích tụ điểm Choáng
-    let dmg = Math.max(1, Math.round(rawDmg));
+    let dmg = Math.max(1, Math.round(rawDmg * (G.abyssRun?.blessings?.includes('bl_glass_cannon') ? 1.25 : 1.0)));
     if (G.shieldHp > 0) {
       const abs = Math.min(G.shieldHp, dmg); G.shieldHp -= abs; dmg -= abs;
       if (dmg <= 0) { addFloat(G.p.x, G.p.y + 2.2, G.p.z, 'CHẶN', '#ffe27a'); G.p.invuln = 0.35; return; }
@@ -2622,7 +3149,11 @@ function hurtPlayer(rawDmg, opts = {}) {
     G.p.stunT = 0; G.p.poise = 0; G.p.blocking = false;
     const next = G.party.findIndex((m) => m.hp > 0);
     if (next >= 0) { switchHero(next); UI.toast(`${getHeroDef(G.party[G.activeIdx].id).name} vào sân thay!`, 'rare'); }
-    else { G.roster.forEach((m) => (m.hp = m.maxHp)); teleportTo('wp_meadow'); UI.toast('Đội hình được Đài Thần Phong cứu sống!', 'gold'); }
+    else if (G.abyssRun) {
+      G.roster.forEach((m) => (m.hp = m.maxHp));
+      exitAbyss(true, '💀 Toàn đội đã gục ngã trong La Hoàn Thâm Cảnh! Đã hồi sinh tại điểm xuất phát.');
+      UI.openPanel('abyss');
+    } else { G.roster.forEach((m) => (m.hp = m.maxHp)); teleportTo('wp_meadow'); UI.toast('Đội hình được Đài Thần Phong cứu sống!', 'gold'); }
   }
 }
 
@@ -2638,9 +3169,12 @@ function triggerDash() {
   burst(G.p.x, G.p.y + 0.9, G.p.z, elH, 14, 6);
   if (threatEnemy || threatProj) {
     notifyEventProgress('dodge');
-    G.p.invuln = 1.0; G.counterBoostT = hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 5.0 : 3.5;
+    G.introCharge = Math.min(100, (G.introCharge || 0) + 35);
+    const hasParryGod = !!G.abyssRun?.blessings?.includes('bl_parry_god');
+    G.p.invuln = 1.0; G.counterBoostT = hasParryGod ? 6.0 : hasSet4(ah, 'Truy Hồn Tốc Chiến') ? 5.0 : 3.5;
     G.stam = Math.min(G.maxStam, G.stam + 28);
-    ah.energy = Math.min(def.qCost, ah.energy + Math.round(16 * (ah.er || 1)));
+    ah.energy = Math.min(def.qCost, ah.energy + Math.round((hasParryGod ? def.qCost * 0.35 : 16) * (ah.er || 1)));
+    if (hasParryGod) aoePlayer(G.p.x, G.p.z, 8.5, ah.atk * 3.8, def.el, 12, true);
     const pbLv = getPassiveLevel(G, 'ps_parry_bolt');
     if (pbLv > 0) {
       ah.eCd = Math.max(0, ah.eCd - 2.0);
@@ -2662,6 +3196,21 @@ function updateEnemies(dt) {
   const px = G.p.x, pz = G.p.z;
   G.enemies.forEach((e, idx) => {
     if (e.dead) return;
+    if (G.abyssRun && !e.abyssId) return;
+    if (!G.abyssRun && e.abyssId) return;
+    if (e.invulnT > 0) e.invulnT = Math.max(0, e.invulnT - dt);
+    if (e.dummy) {
+      if (e.hitRecoil > 0) e.hitRecoil = Math.max(0, e.hitRecoil - dt);
+      if (e.stunT > 0) {
+        e.stunT -= dt;
+        if (!e.stunHalo) { e.stunHalo = makeStunHalo(); e.stunHalo.visible = true; scene.add(e.stunHalo); }
+        e.stunHalo.position.set(e.x, e.y + 3.0, e.z); e.stunHalo.rotation.y += dt * 4.2;
+        if (e.stunT <= 0 && e.stunHalo) { scene.remove(e.stunHalo); e.stunHalo = null; }
+      }
+      e.model.root.position.set(e.x, e.y, e.z);
+      animateEnemy(e, G.t);
+      return;
+    }
     // Distance Culling: quái xa >52m chỉ cập nhật 1/6 số khung hình -> tiết kiệm CPU!
     const dist = Math.hypot(px - e.x, pz - e.z);
     if (dist > 52 && ((perfFrame + idx) % 6 !== 0)) return;
@@ -2689,14 +3238,14 @@ function updateEnemies(dt) {
       return;
     }
     // Quái bị CHOÁNG (từ Đòn Nặng hoặc bị người chơi Parry!)
+    const isBossLike = e.type === 'boss' || e.type === 'event_overlord' || e.type === 'abyss_sovereign';
     if (e.stunT > 0) {
-      e.stunT -= dt; e.windupT = 0;
+      e.stunT -= dt; e.windupT = 0; e.dashChargeT = 0;
       e.vx *= Math.exp(-dt * 6); e.vz *= Math.exp(-dt * 6);
       e.x += e.vx * dt; e.z += e.vz * dt; e.y = getHeight(e.x, e.z);
       e.model.root.position.set(e.x, e.y, e.z);
       e.model.root.rotation.z = Math.sin(G.t * 14) * 0.14;
       if (!e.stunHalo) { e.stunHalo = makeStunHalo(); e.stunHalo.visible = true; scene.add(e.stunHalo); }
-      const isBossLike = e.type === 'boss' || e.type === 'event_overlord';
       const hy = isBossLike ? 5.2 : e.type === 'ruin_guard' ? 3.8 : 2.25;
       e.stunHalo.position.set(e.x, e.y + hy, e.z);
       e.stunHalo.rotation.y += dt * 4.2;
@@ -2706,11 +3255,40 @@ function updateEnemies(dt) {
       }
       return;
     }
+    // Chuyển Giai Đoạn (Phase 2/3) cho Boss!
+    if (isBossLike) {
+      const hpR = e.hp / (e.maxHp || 1);
+      const targetPhase = hpR <= 0.33 ? 3 : hpR <= 0.66 ? 2 : 1;
+      if (targetPhase > (e.phase || 1)) {
+        e.phase = targetPhase;
+        e.invulnT = 0.85; e.windupT = 0; e.dashChargeT = 0; e.cd = 1.2;
+        addDome(e.x, e.y, e.z, 12.5, targetPhase === 3 ? 0xff4060 : 0xc48aff, 0.9);
+        addGroundWave(e.x, e.y, e.z, 0, 14, targetPhase === 3 ? 0xff4060 : 0xc48aff, TAU, 0.85);
+        burst(e.x, e.y + 3.0, e.z, targetPhase === 3 ? 0xff4860 : 0xd088ff, 38, 11);
+        camKick({ rumble: 0.9, fov: 6, radial: 0.12, flash: [targetPhase === 3 ? 0xff4060 : 0xc48aff, 0.35] });
+        SFX.play('phase');
+        UI.showReaction(targetPhase === 3 ? `🔥 ${e.name.toUpperCase()} · GIAI ĐOẠN 3 CUỒNG NỘ!` : `⚡ ${e.name.toUpperCase()} · GIAI ĐOẠN 2!`, targetPhase === 3 ? '#ff5872' : '#d898ff');
+      }
+    }
     if (e.defShred > 0) e.defShred -= dt;
     if (e.auraT > 0 && e.auraT < 900) { e.auraT -= dt; if (e.auraT <= 0) e.aura = null; }
     e.vx *= Math.exp(-dt * 6); e.vz *= Math.exp(-dt * 6);
-    const isBossLike = e.type === 'boss' || e.type === 'event_overlord';
-    if (dist < (isBossLike ? 48 : 22) && G.state === 'play') {
+    const snowSlow = G.weather === 'snow' ? 0.72 : 1.0;
+
+    // Lao húc tốc độ cao của Boss (Pattern 2 — có thể Parry để Phá Thế!)
+    if (e.dashChargeT > 0) {
+      e.dashChargeT -= dt;
+      e.x += e.dashVx * dt; e.z += e.dashVz * dt; e.y = getHeight(e.x, e.z);
+      e.model.root.position.set(e.x, e.y, e.z);
+      if (Math.hypot(px - e.x, pz - e.z) < e.r + 2.4 && G.state === 'play') {
+        hurtPlayer(e.atk * 1.25, { heavy: true, attackerEnemy: e, sx: e.x, sz: e.z, kb: 12, elType: e.el });
+        e.dashChargeT = 0;
+      }
+      animateEnemy(e, G.t);
+      return;
+    }
+
+    if (dist < (isBossLike ? 52 : 22) && G.state === 'play') {
       e.state = 'chase'; e.cd -= dt;
       const dx = (px - e.x) / (dist || 1), dz = (pz - e.z) / (dist || 1);
       const isHeavyAtk = isBossLike || e.type === 'ruin_guard' || e.type === 'mitachurl' || e.type === 'abyss_mage' || e.type === 'void_knight';
@@ -2718,18 +3296,90 @@ function updateEnemies(dt) {
         e.windupT -= dt;
         e.model.root.rotation.y = Math.atan2(dx, dz);
         if (e.windupT <= 0) {
-          if (e.ranged || isBossLike) {
+          if (isBossLike) {
+            const pat = e.curPat ?? 0;
+            const col = e.el ? ELEMENTS[e.el].hex : 0xc278ff;
+            if (pat === 0) {
+              // Fan Orb Volley
+              const cnt = e.phase >= 3 ? 7 : 5, spread = 0.24, baseA = Math.atan2(dx, dz);
+              for (let i = 0; i < cnt; i++) {
+                const a = baseA + (i - (cnt - 1) / 2) * spread;
+                fireProj(e.x, e.y + 2.2, e.z, Math.sin(a) * 19, 0.5, Math.cos(a) * 19, e.atk * 0.9, e.el, 'e', 2.8, 0.42, false, false, false, e);
+              }
+            } else if (pat === 1) {
+              // Void Meteor Rain (4-6 telegraphed strikes around player!)
+              const cnt = e.phase >= 3 ? 6 : 4;
+              for (let i = 0; i < cnt; i++) {
+                const mx = px + rand(-6.5, 6.5), mz = pz + rand(-6.5, 6.5), my = getHeight(mx, mz);
+                after(i * 0.22, () => {
+                  addTelegraph(mx, my, mz, 3.8, 0.55);
+                  after(0.55, () => {
+                    if (e.dead) return;
+                    addColumn(mx, my, mz, 1.9, 14, col, 0xffe066, 0.65);
+                    if (Math.hypot(G.p.x - mx, G.p.z - mz) < 4.0) hurtPlayer(e.atk * 1.15, { heavy: true, attackerEnemy: e, sx: mx, sz: mz, kb: 9, elType: e.el });
+                  });
+                });
+              }
+            } else if (pat === 2) {
+              // Parryable Charge Dash!
+              e.dashChargeT = 0.65; e.dashVx = dx * 26; e.dashVz = dz * 26;
+              addDashRing(e.x, e.y + 1.0, e.z, Math.atan2(dx, dz), 0xff4862);
+            } else if (pat === 3) {
+              // Shockwave Slam
+              addDome(e.x, e.y, e.z, 9.2, col, 0.62);
+              addGroundWave(e.x, e.y, e.z, 0, 10, col, TAU, 0.62);
+              if (dist < 9.0) hurtPlayer(e.atk * 1.2, { heavy: true, attackerEnemy: e, sx: e.x, sz: e.z, kb: 12, elType: e.el });
+            } else {
+              // Radial Void Nova
+              for (let i = 0; i < 8; i++) {
+                const a = (i / 8) * TAU;
+                fireProj(e.x, e.y + 2.0, e.z, Math.cos(a) * 16, 0.4, Math.sin(a) * 16, e.atk * 0.95, e.el, 'e', 2.8, 0.4, false, false, true, e);
+              }
+              addRing(e.x, e.y + 0.25, e.z, 10.5, 0.6, col);
+            }
+          } else if (e.type === 'ruin_guard' && (e.atkSeq % 2 === 1)) {
+            for (let i = -1; i <= 1; i++) {
+              const a = Math.atan2(dx, dz) + i * 0.22;
+              fireProj(e.x, e.y + 2.4, e.z, Math.sin(a) * 17, 1.0, Math.cos(a) * 17, e.atk * 0.85, 'pyro', 'e', 2.8, 0.4, false, false, false, e);
+            }
+          } else if (e.type === 'abyss_mage') {
+            addDome(e.x, e.y, e.z, 5.8, e.el ? ELEMENTS[e.el].hex : 0x7ce6ff, 0.52);
+            if (dist < 6.0) hurtPlayer(e.atk, { heavy: true, attackerEnemy: e, sx: e.x, sz: e.z, kb: 8, elType: e.el });
+            if (dist < 5.5) {
+              const ba = Math.atan2(e.x - px, e.z - pz);
+              e.x += Math.sin(ba) * 6.5; e.z += Math.cos(ba) * 6.5;
+              burst(e.x, e.y + 1.2, e.z, 0x7ce6ff, 14, 5);
+            }
+          } else if (e.type === 'mitachurl') {
+            addRing(e.x, e.y + 0.2, e.z, 5.2, 0.45, 0xff8c52);
+            if (dist < 5.0) hurtPlayer(e.atk * 1.15, { heavy: true, attackerEnemy: e, sx: e.x, sz: e.z, kb: 10, elType: e.el });
+          } else if (e.ranged) {
             fireProj(e.x, e.y + 1.8, e.z, dx * 19, 0.8, dz * 19, e.atk, e.el, 'e', 2.4, 0.36, false, false, isHeavyAtk, e);
-            if (isBossLike) addRing(px, G.p.y, pz, 6.5, 0.85, e.type === 'event_overlord' ? 0xff5a42 : 0xc278ff);
-          } else if (dist < e.r + 3.2) hurtPlayer(e.atk, { heavy: isHeavyAtk, attackerEnemy: e, sx: e.x, sz: e.z, kb: isHeavyAtk ? 10 : 5, elType: e.el });
+          } else if (dist < e.r + 3.2) {
+            hurtPlayer(e.atk, { heavy: isHeavyAtk, attackerEnemy: e, sx: e.x, sz: e.z, kb: isHeavyAtk ? 10 : 5, elType: e.el });
+          }
         }
       } else {
-        if (dist > (e.ranged ? 9 : e.r + 1.5)) { const spd = isBossLike ? 5.2 : 4.2; e.x += dx * spd * dt; e.z += dz * spd * dt; }
+        if (dist > (e.ranged ? 9 : e.r + 1.5)) { const spd = (isBossLike ? 5.6 : 4.2) * snowSlow; e.x += dx * spd * dt; e.z += dz * spd * dt; }
         e.model.root.rotation.y = Math.atan2(dx, dz);
-        if (e.cd <= 0 && (e.ranged || isBossLike || dist < e.r + 3.6)) {
-          e.cd = isBossLike ? 2.4 : e.ranged ? 2.6 : 1.85;
-          e.windupT = isHeavyAtk ? 0.56 : 0.42;
-          addTelegraph(e.ranged ? e.x : px, e.ranged ? e.y : G.p.y, e.ranged ? e.z : pz, isBossLike ? 5.2 : e.r + 1.9, e.windupT);
+        if (e.cd <= 0 && (e.ranged || isBossLike || dist < e.r + 3.8)) {
+          e.atkSeq = (e.atkSeq || 0) + 1;
+          if (isBossLike) {
+            e.curPat = e.phase >= 2 ? (e.atkSeq % 5) : (e.atkSeq % 3);
+            e.cd = e.phase >= 3 ? 1.8 : e.phase >= 2 ? 2.15 : 2.55;
+            e.windupT = e.curPat === 2 ? 0.72 : 0.60;
+            addTelegraph(e.curPat === 3 ? e.x : px, e.curPat === 3 ? e.y : G.p.y, e.curPat === 3 ? e.z : pz, e.curPat === 3 ? 9.0 : 5.4, e.windupT);
+          } else if (e.type === 'void_knight' && (e.atkSeq % 2 === 0)) {
+            // Dịch chuyển ra sau lưng người chơi tung đòn chém bóng tối!
+            e.x = px - Math.sin(G.p.yaw) * 3.4; e.z = pz - Math.cos(G.p.yaw) * 3.4; e.y = getHeight(e.x, e.z);
+            burst(e.x, e.y + 1.4, e.z, 0xc48aff, 16, 6);
+            e.cd = 2.4; e.windupT = 0.62;
+            addTelegraph(px, G.p.y, pz, 3.8, e.windupT);
+          } else {
+            e.cd = e.ranged ? 2.6 : 1.85;
+            e.windupT = isHeavyAtk ? 0.56 : 0.42;
+            addTelegraph(e.ranged ? e.x : px, e.ranged ? e.y : G.p.y, e.ranged ? e.z : pz, e.type === 'mitachurl' ? 5.0 : e.r + 1.9, e.windupT);
+          }
         }
       }
     } else { e.state = 'idle'; e.windupT = 0; }
@@ -3076,7 +3726,7 @@ function updateFX(dt, dtReal = dt) {
   G.texts.filter((tx) => tx.life <= 0).forEach((tx) => tx.node.remove());
   G.texts = G.texts.filter((tx) => tx.life > 0);
   G.enemies.forEach((e) => {
-    const show = !e.dead && G.state === 'play' && e.type !== 'boss' && e.type !== 'event_overlord' && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 34;
+    const show = !e.dead && G.state === 'play' && (!G.abyssRun ? !e.abyssId : !!e.abyssId) && e.type !== 'boss' && e.type !== 'event_overlord' && e.type !== 'abyss_sovereign' && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 34;
     if (!show) { e.hpNode.style.display = 'none'; return; }
     const s = project(e.x, e.y + (e.type === 'ruin_guard' ? 4.2 : 2.6), e.z);
     if (!s) { e.hpNode.style.display = 'none'; return; }
@@ -3166,12 +3816,14 @@ function initThree() {
   guideCompanion = makeGuideCompanion(); guideCompanion.visible = false; scene.add(guideCompanion);
   guideBeam = makeQuestGuidingBeam(28); guideBeam.visible = false; scene.add(guideBeam);
   guideBeacon = makeQuestBeacon(); scene.add(guideBeacon);
+  hoverBladeMesh = makeHoverBlade(); scene.add(hoverBladeMesh);
+  weatherField = makeWeatherField(420); scene.add(weatherField);
   chunkStreamer = createChunkStreamer(scene, tex, world);
   skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
   fieldLight = new THREE.PointLight(0xffffff, 0, 30); scene.add(fieldLight);
   strikeLight = new THREE.PointLight(0xffffff, 0, 40); scene.add(strikeLight);
   world.npcs.forEach((n) => { const m = createNpcModel(n.id); m.position.set(n.x, n.y, n.z); scene.add(m); npcMeshes.push(m); });
-  initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
+  initParty(); spawnEnemies(); spawnTrainingDummy(); revealArea(world, 0, 44, 52);
   preloadCoreAvatars();
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))), 0.18, 0.24, 0.99);
@@ -3219,7 +3871,8 @@ function bindEvents() {
         if (k === 'm') UI.togglePanel('map'); else if (k === 'c') UI.togglePanel('char');
         else if (k === 'l') UI.togglePanel('party'); else if (k === 'b') UI.togglePanel('bag');
         else if (k === 'j') UI.togglePanel('quest'); else if (k === 'k') UI.togglePanel('craft');
-        else if (k === 't') UI.togglePanel('events'); else if (k === 'f2') UI.togglePanel('coop'); else if (k === 'f3') UI.togglePanel('wish');
+        else if (k === 't') UI.togglePanel('events'); else if (k === 'h') UI.togglePanel('abyss');
+        else if (k === 'f2') UI.togglePanel('coop'); else if (k === 'f3') UI.togglePanel('wish');
       }
       return;
     }
@@ -3231,13 +3884,17 @@ function bindEvents() {
     else if (k === 'e') { if (G.p.stunT <= 0) { eHold.active = true; eHold.t = 0; } }
     else if (k === 'q') useSkillQ();
     else if (k === 'v') useCraftedSkill();
+    else if (k === 'x') triggerFinisher();
+    else if (k === 'z') toggleMount();
+    else if (k === 'y') setWeather();
     else if (k === 'g') triggerQuestGuidePulse();
     else if (k === '1' || k === '2' || k === '3' || k === '4') switchHero(+k - 1);
     else if (k === 'f') { if (G.interact) G.interact.fn(); else normalAttack(); }
     else if (k === 'm') UI.openPanel('map'); else if (k === 'c') UI.openPanel('char');
     else if (k === 'l') UI.openPanel('party'); else if (k === 'b') UI.openPanel('bag');
     else if (k === 'j') UI.openPanel('quest'); else if (k === 'k') UI.openPanel('craft');
-    else if (k === 't') UI.openPanel('events'); else if (k === 'f2') UI.openPanel('coop'); else if (k === 'f3') UI.openPanel('wish');
+    else if (k === 't') UI.openPanel('events'); else if (k === 'h') UI.openPanel('abyss');
+    else if (k === 'f2') UI.openPanel('coop'); else if (k === 'f3') UI.openPanel('wish');
     else if (k === 'escape') UI.openPanel('pause');
   });
   addEventListener('keyup', (ev) => {
@@ -3310,6 +3967,10 @@ function bindEvents() {
   $('#btn-e').onclick = () => useSkillE(false);
   $('#btn-q').onclick = useSkillQ;
   const vBtn = $('#btn-v'); if (vBtn) vBtn.onclick = useCraftedSkill;
+  const mBtn = $('#btn-mount'); if (mBtn) mBtn.onclick = toggleMount;
+  const wBtn = $('#btn-weather'); if (wBtn) wBtn.onclick = () => setWeather();
+  const fBtn = $('#finisher-chip'); if (fBtn) fBtn.onclick = triggerFinisher;
+  const abEx = $('#ab-ban-exit'); if (abEx) abEx.onclick = () => exitAbyss(true, 'Đã rời La Hoàn Thâm Cảnh.');
   const pChip = $('#power-chip'); if (pChip) pChip.onclick = () => UI.openPanel('char');
   const evCancel = $('#ev-ban-cancel'); if (evCancel) evCancel.onclick = cancelLiveEvent;
   const gPulse = $('#btn-guide-pulse'); if (gPulse) gPulse.onclick = triggerQuestGuidePulse;
@@ -3360,10 +4021,11 @@ function frame(now) {
     fpsA = fpsC = fpsT = 0;
   }
   if (G.state === 'play') {
-    updatePlayer(dt); updateEnemies(dt); updateLiveEvent(dt);
+    updatePlayer(dt); updateEnemies(dt); updateLiveEvent(dt); updateAbyss(dt);
     autoSaveT += dt0;
     if (autoSaveT >= 28 && CLOUD.user) { autoSaveT = 0; saveGame(); }
   }
+  updateWeather(dt0);
   if (coop) coop.update(dt0, G.t);
   if (chunkStreamer) {
     // Giảm số chunk giữ trong RAM (25 chunk mặc định -> đủ vượt tầm sương mù, mượt & ít RAM!)

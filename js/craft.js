@@ -201,7 +201,29 @@ export function getPassiveDef(id) {
   return CRAFTED_PASSIVE_SKILLS.find((p) => p.id === id) || null;
 }
 
-/* ----- TÍNH TOÁN CHỈ SỐ HOÀN CHỈNH CỦA NHÂN VẬT (GỒM BUILD BỘ THÁNH DI VẬT + VŨ KHÍ + NỘI TẠI + BUFF) ----- */
+/* ----- CỘNG HƯỞNG NGUYÊN TỐ ĐỘI HÌNH (TEAM ELEMENTAL RESONANCES) ----- */
+export function computePartyResonances(G) {
+  const party = (G?.party || []).filter(Boolean);
+  if (!party.length) return [];
+  const counts = {};
+  party.forEach((h) => {
+    const def = HERO_DEFS.find((d) => d.id === h.id);
+    if (def?.el) counts[def.el] = (counts[def.el] || 0) + 1;
+  });
+  const res = [];
+  if ((counts.pyro || 0) >= 2) res.push({ id: 'res_pyro', name: 'Nhiệt Hỏa Cộng Hưởng', color: '#ff7847', desc: '+25% ATK', atkPct: 0.25 });
+  if ((counts.hydro || 0) >= 2) res.push({ id: 'res_hydro', name: 'Thủy Lưu Cộng Hưởng', color: '#49b3ff', desc: '+25% HP & +5% Hút máu', hpPct: 0.25, lifesteal: 0.05 });
+  if ((counts.anemo || 0) >= 2) res.push({ id: 'res_anemo', name: 'Phong Tốc Cộng Hưởng', color: '#54e0b8', desc: '+15% Tốc chạy & -15% Hồi E', speedMult: 0.15, eCdMult: 0.85 });
+  if ((counts.electro || 0) >= 2) res.push({ id: 'res_electro', name: 'Cường Lôi Cộng Hưởng', color: '#c48aff', desc: '+35% Hiệu Quả Nạp Nộ', er: 0.35 });
+  if ((counts.cryo || 0) >= 2) res.push({ id: 'res_cryo', name: 'Hàn Băng Cộng Hưởng', color: '#82e0ff', desc: '+15% Tỷ Lệ Bạo Kích', crit: 0.15 });
+  if ((counts.geo || 0) >= 2) res.push({ id: 'res_geo', name: 'Kiên Nham Cộng Hưởng', color: '#f2c45a', desc: '+25% DEF & +15% ATK', defPct: 0.25, atkPct: 0.15 });
+  if (party.length >= 4 && Object.keys(counts).length >= 4) {
+    res.push({ id: 'res_all', name: 'Tứ Hành Hòa Hợp', color: '#ffe48c', desc: '+22% ST Phản Ứng · +15% DEF · +12% ATK', reactMult: 0.22, defPct: 0.15, atkPct: 0.12 });
+  }
+  return res;
+}
+
+/* ----- TÍNH TOÁN CHỈ SỐ HOÀN CHỈNH CỦA NHÂN VẬT (GỒM BUILD BỘ THÁNH DI VẬT + VŨ KHÍ + NỘI TẠI + CỘNG HƯỞNG + THỜI TIẾT + PHƯỚC LÀNH THÂM CẢNH) ----- */
 export function computeHeroDerived(h, G) {
   const def = HERO_DEFS.find((d) => d.id === h.id) || HERO_DEFS[0];
   const lvScale = 1 + (h.lvl - 1) * 0.145 + (h.constel || 0) * 0.11;
@@ -272,6 +294,31 @@ export function computeHeroDerived(h, G) {
     if (pid === 'ps_aegis_wall') { defPct += (18 + (lv - 1) * 4) / 100; stamCostMult *= clamp(1 - (20 + (lv - 1) * 3) / 100, 0.4, 1); }
   });
 
+  // Cộng Hưởng Nguyên Tố Đội Hình
+  const resonances = computePartyResonances(G);
+  resonances.forEach((r) => {
+    if (r.atkPct) atkPct += r.atkPct;
+    if (r.hpPct) hpPct += r.hpPct;
+    if (r.defPct) defPct += r.defPct;
+    if (r.crit) crit += r.crit;
+    if (r.er) er += r.er;
+    if (r.lifesteal) lifesteal += r.lifesteal;
+    if (r.speedMult) speedMult += r.speedMult;
+    if (r.eCdMult) eCdMult *= r.eCdMult;
+    if (r.reactMult) reactMult += r.reactMult;
+  });
+
+  // Thời tiết động
+  if (G?.weather === 'meteor') { crit += 0.15; er += 0.30; }
+
+  // Phước Lành Roguelite trong La Hoàn Thâm Cảnh
+  const bless = G?.abyssRun?.blessings || [];
+  if (bless.includes('bl_cd_haste')) { eCdMult *= 0.65; speedMult += 0.30; }
+  if (bless.includes('bl_react_nova')) { reactMult += 0.85; em += 180; }
+  if (bless.includes('bl_blood_fury')) { atkPct += 0.38; lifesteal += 0.12; }
+  if (bless.includes('bl_crit_crown')) { crit += 0.24; critDmg += 0.65; }
+  if (bless.includes('bl_energy_flood')) { qDmgMult += 0.45; }
+
   // Dược phẩm Buff đang kích hoạt
   if (G?.critBuffT > 0) { crit += 0.22; critDmg += 0.35; }
   if (G?.emBuffT > 0) { em += 120; reactMult += 0.35; }
@@ -279,7 +326,7 @@ export function computeHeroDerived(h, G) {
   const maxHp = Math.round((def.baseHp * lvScale + hpFlat) * (1 + hpPct));
   const atk = Math.round((def.baseAtk * lvScale + atkFlat) * (1 + atkPct));
   const defVal = Math.round((def.baseDef * lvScale + defFlat) * (1 + defPct));
-  crit = clamp(crit, 0.05, 0.96);
+  crit = clamp(crit, 0.05, 0.99);
 
   const talSum = ((h.talents?.na || 1) + (h.talents?.e || 1) + (h.talents?.q || 1)) - 3;
   const cp = Math.round(
@@ -297,7 +344,7 @@ export function computeHeroDerived(h, G) {
   return {
     maxHp, atk, def: defVal, crit, critDmg, em: Math.round(em), er, lifesteal,
     speedMult, stamCostMult, blockMitigation, eCdMult, qDmgMult, reactMult,
-    activeSets, setCounts, cp,
+    activeSets, setCounts, resonances, cp,
   };
 }
 

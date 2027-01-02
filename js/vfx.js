@@ -1104,3 +1104,104 @@ export function makeQuestBeacon() {
   g.visible = false;
   return g;
 }
+
+/* Tinh Kiếm Phi Hành (Astral Hover-Blade) 3D — cưỡi lướt trên mặt đất & mặt hồ! */
+export function makeHoverBlade() {
+  const g = new THREE.Group();
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0xdff8ff, metalness: 0.9, roughness: 0.12,
+    emissive: 0x45d8ff, emissiveIntensity: 0.65,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: 0xf5cc62, metalness: 0.92, roughness: 0.18,
+    emissive: 0xb07c18, emissiveIntensity: 0.35,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({ color: 0xffe880, blending: THREE.AdditiveBlending });
+  const sh = new THREE.Shape();
+  sh.moveTo(0, 1.85);
+  sh.lineTo(0.46, 0.85);
+  sh.lineTo(0.36, -1.05);
+  sh.lineTo(0.58, -1.35);
+  sh.lineTo(0, -1.6);
+  sh.lineTo(-0.58, -1.35);
+  sh.lineTo(-0.36, -1.05);
+  sh.lineTo(-0.46, 0.85);
+  sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: 0.08, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.03, bevelSegments: 2 });
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, 0.06, 0);
+  const deck = new THREE.Mesh(geo, bladeMat);
+  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 2.75), coreMat);
+  spine.position.set(0, 0.05, 0.1);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(1.55, 0.10, 0.22), goldMat);
+  guard.position.set(0, 0.07, -1.05);
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.85, 1.12, 28),
+    new THREE.MeshBasicMaterial({ color: 0x72f7ff, side: THREE.DoubleSide, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  halo.rotation.x = -Math.PI / 2; halo.position.y = -0.18;
+  const thrusters = [];
+  [-0.28, 0.28].forEach((tx) => {
+    const th = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.15, 8), new THREE.MeshBasicMaterial({ color: 0x6ef7ff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, depthWrite: false }));
+    th.rotation.x = -Math.PI / 2;
+    th.position.set(tx, 0.02, -1.95);
+    g.add(th); thrusters.push(th);
+  });
+  g.add(deck, spine, guard, halo);
+  g.userData = { halo, thrusters, coreMat };
+  g.visible = false;
+  return g;
+}
+
+/* Hệ hạt Thời Tiết Động Pooled 0-GC (Mưa, Bão Sấm, Sao Băng, Bão Tuyết) — 1 draw call! */
+export function makeWeatherField(count = 420) {
+  const pos = new Float32Array(count * 2 * 3);
+  const meta = [];
+  for (let i = 0; i < count; i++) {
+    meta.push({
+      x: (Math.random() - 0.5) * 64,
+      y: Math.random() * 28,
+      z: (Math.random() - 0.5) * 64,
+      spd: 0.8 + Math.random() * 0.65,
+    });
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color: 0xaadfff, transparent: true, opacity: 0.55,
+    depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const lines = new THREE.LineSegments(geo, mat);
+  lines.frustumCulled = false;
+  lines.visible = false;
+  lines.userData = { count, meta, pos, mat };
+  return lines;
+}
+
+/* Đấu Trường La Hoàn Thâm Cảnh 3D — 8 trụ cổ thạch Hư Không & vòng ranh giới phát sáng! */
+export function makeAbyssArenaVisual(radius = 28) {
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(radius - 0.9, radius + 0.5, 48),
+    new THREE.MeshBasicMaterial({ color: 0xc48aff, side: THREE.DoubleSide, transparent: true, opacity: 0.82, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.28;
+  const wall = new THREE.Mesh(
+    new THREE.CylinderGeometry(radius, radius, 6.5, 48, 1, true),
+    new THREE.MeshBasicMaterial({ color: 0x7a38ff, side: THREE.DoubleSide, transparent: true, opacity: 0.14, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  wall.position.y = 3.25;
+  const obMat = new THREE.MeshStandardMaterial({ color: 0x1e1532, metalness: 0.5, roughness: 0.35, emissive: 0x421878, emissiveIntensity: 0.35 });
+  const orbMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * TAU;
+    const ox = Math.cos(a) * (radius + 0.6), oz = Math.sin(a) * (radius + 0.6);
+    const ob = new THREE.Mesh(new THREE.BoxGeometry(1.15, 7.2, 1.15), obMat);
+    ob.position.set(ox, 3.6, oz); ob.rotation.y = -a;
+    const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.55, 0), orbMat);
+    orb.position.set(ox, 8.2, oz);
+    g.add(ob, orb);
+  }
+  g.add(ring, wall);
+  return g;
+}

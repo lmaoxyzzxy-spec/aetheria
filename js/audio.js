@@ -158,6 +158,33 @@ class SoundEngine {
       case 'wish5': [523, 659, 784, 1046, 1318, 1568].forEach((f, idx) => this.tone(f, 0.75, 'sine', 0.13, this.revSend, idx * 0.085)); break;
       case 'cook': this.tone(587, 0.15, 'triangle', 0.1); this.tone(880, 0.28, 'sine', 0.1, this.revSend, 0.12); break;
       case 'guide': [659, 880, 1175, 1568].forEach((f, idx) => this.tone(f, 0.48, 'sine', 0.085, this.revSend, idx * 0.055)); break;
+      case 'finisher':
+        this.noise(0.22, 4800, 900, 0.20, 3.0);
+        this.tone(95, 0.46, 'sawtooth', 0.22, null, 0, -45);
+        [523, 784, 1046, 1568].forEach((f, idx) => this.tone(f, 0.65, 'triangle', 0.12, this.revSend, idx * 0.03));
+        break;
+      case 'intro':
+        this.noise(0.22, 1200, 3600, 0.12, 2.0);
+        [659, 988, 1318].forEach((f, idx) => this.tone(f, 0.40, 'sine', 0.10, this.revSend, idx * 0.04));
+        break;
+      case 'mount':
+        this.noise(0.26, 800, 2600, 0.10, 1.8);
+        this.tone(392, 0.34, 'triangle', 0.11, this.revSend, 0, 392);
+        this.tone(784, 0.36, 'sine', 0.08, this.revSend, 0.06, 260);
+        break;
+      case 'thunder':
+        this.noise(0.65, 920, 140, 0.20, 1.1, 'lowpass');
+        this.tone(82, 0.55, 'sawtooth', 0.16, null, 0, -42);
+        break;
+      case 'phase':
+        this.noise(0.42, 1800, 240, 0.22, 1.5);
+        this.tone(110, 0.62, 'sawtooth', 0.20, null, 0, -50);
+        [220, 261, 311, 440].forEach((f, idx) => this.tone(f, 0.55, 'triangle', 0.10, this.revSend, idx * 0.045));
+        break;
+      case 'abyss':
+        this.tone(146, 0.72, 'sine', 0.18, this.revSend, 0, -30);
+        [293, 440, 587, 880].forEach((f, idx) => this.tone(f, 0.68, 'triangle', 0.09, this.revSend, idx * 0.07));
+        break;
       case 'ui': this.tone(720, 0.065, 'sine', 0.065); break;
     }
   }

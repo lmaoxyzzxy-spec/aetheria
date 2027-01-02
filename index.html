@@ -64,6 +64,10 @@
   <symbol id="i-statue" viewBox="0 0 24 24"><path d="M12 2 16 7l-4 10-4-10 4-5ZM6 21h12M8 18h8"/></symbol>
   <symbol id="i-forge" viewBox="0 0 24 24"><path d="M4 13h16v3H4v-3Zm2 3 2 5h8l2-5M14 4l5 5-3 3-5-5 3-3ZM9 9l-5 5"/></symbol>
   <symbol id="i-event" viewBox="0 0 24 24"><path d="M12 2 14.8 8.2 21.5 9l-5 4.4 1.5 6.6L12 16.6 6 20l1.5-6.6-5-4.4 6.7-.8L12 2Z"/></symbol>
+  <symbol id="i-abyss" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9 6 6 0 1 1-6-6 3.5 3.5 0 1 1-3.5 3.5"/></symbol>
+  <symbol id="i-mount" viewBox="0 0 24 24"><path d="M3 16 14 5l5-2-2 5L6 19l-3-3Zm11-7 4 4M4 20l4-4"/></symbol>
+  <symbol id="i-weather" viewBox="0 0 24 24"><path d="M7 16h10a4 4 0 0 0 .8-7.9A5.5 5.5 0 0 0 7.2 7 3.5 3.5 0 0 0 7 16Zm3 3-1 3m5-3-1 3"/></symbol>
+  <symbol id="i-trophy" viewBox="0 0 24 24"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Zm-3 2h3v3a3 3 0 0 1-3-3Zm16 0h-3v3a3 3 0 0 0 3-3Zm-8 8v4m-4 2h8"/></symbol>
 </defs>
 </svg>
 
@@ -83,7 +87,10 @@
 <div id="lock-reticle" class="hidden"><i></i></div>
 <div id="lock-hint" class="hidden">Ctrl Trái: Mở chuột</div>
 <div id="combo-chip" class="hidden"><em id="combo-rank">S</em><b>×0</b><span>COMBO</span></div>
+<div id="dps-chip" class="hidden"><span>DPS <b id="dps-val">0</b></span> · <span>MAX <b id="maxhit-val">0</b></span></div>
 <div id="counter-chip" class="hidden">⚡ PHẢN KÍCH +45% SÁT THƯƠNG</div>
+<div id="intro-chip" class="hidden">✦ XUẤT TRẬN LIÊN KÍCH SẴN SÀNG! (1–4)</div>
+<button id="finisher-chip" class="hidden" type="button"><kbd>X</kbd> ⚡ KẾT LIỄU TUYỆT KỸ!</button>
 <div id="guard-chip" class="hidden">🛡 ĐANG ĐỠ ĐÒN · Đỡ đúng lúc để PHẢN ĐÒN!</div>
 <div id="stun-chip" class="hidden">💫 BỊ CHOÁNG! <b id="stun-sec">1.2s</b></div>
 
@@ -178,6 +185,10 @@
         <span class="res-pill orb" title="Phong Thần Đồng đã thu thập"><svg class="ic sm"><use href="#i-anemo"/></svg><b id="val-orbs">0/12</b></span>
       </div>
       <div id="zone-chip">Thảo Nguyên Gió</div>
+      <div id="res-wx-row">
+        <span id="weather-chip" class="rw-pill" title="Thời tiết động (Nhấn Y để đổi)">☀ Nắng Trong</span>
+        <span id="reso-chip" class="rw-pill hidden" title="Cộng Hưởng Nguyên Tố đội hình"></span>
+      </div>
       <div id="account-chip" title="Bấm để mở Thế Giới &amp; Mời Bạn Bè (F2)">UID — · ☁</div>
       <div id="coord-chip">0m, 44m · 25 chunk</div>
       <div id="tracker"></div>
@@ -190,6 +201,7 @@
 
   <!-- Top Right: Icon Bar (Genshin style!) -->
   <div id="tr-tools">
+    <button data-panel="abyss" title="La Hoàn Thâm Cảnh 12 Tầng & Tháp Vô Tận (H)" class="btn-abyss"><svg class="ic sm"><use href="#i-abyss"/></svg><span>H</span></button>
     <button data-panel="events" title="Sự Kiện Thế Giới Kiếm Đồ & Cửa Hàng Sự Kiện (T)" class="btn-event"><svg class="ic sm"><use href="#i-event"/></svg><span>T</span></button>
     <button data-panel="craft" title="Lò Rèn, Craft Đồ & Chế Tạo Kỹ Năng (K)" class="btn-craft"><svg class="ic sm"><use href="#i-forge"/></svg><span>K</span></button>
     <button data-panel="coop" title="Thế Giới Riêng &amp; Mời Bạn Bè Co-Op (F2)" class="btn-coop"><svg class="ic sm"><use href="#i-team"/></svg><span>F2</span></button>
@@ -197,8 +209,9 @@
     <button data-panel="party" title="Thiết lập đội hình 4/8 (L)"><svg class="ic sm"><use href="#i-team"/></svg><span>L</span></button>
     <button data-panel="char" title="Nhân vật, Thiên phú & Cung mệnh (C)"><svg class="ic sm"><use href="#i-hero"/></svg><span>C</span></button>
     <button data-panel="bag" title="Hành trang & Nguyên liệu (B)"><svg class="ic sm"><use href="#i-bag"/></svg><span>B</span></button>
-    <button data-panel="quest" title="Nhật ký nhiệm vụ (J)"><svg class="ic sm"><use href="#i-quest"/></svg><span>J</span></button>
+    <button data-panel="quest" title="Nhật ký nhiệm vụ & Thành tựu (J)"><svg class="ic sm"><use href="#i-quest"/></svg><span>J</span></button>
     <button data-panel="map" title="Bản đồ & Dịch chuyển (M)"><svg class="ic sm"><use href="#i-map"/></svg><span>M</span></button>
+    <button id="btn-weather" title="Đổi Thời Tiết Động (Y)"><svg class="ic sm"><use href="#i-weather"/></svg></button>
     <button id="btn-clock" title="Đổi thời gian ngày/đêm"><svg class="ic sm"><use href="#i-clock"/></svg></button>
     <button id="btn-mute" title="Bật/tắt âm thanh"><svg class="ic sm"><use href="#i-sound"/></svg></button>
     <button data-panel="pause" title="Cài đặt (Esc)"><svg class="ic sm"><use href="#i-gear"/></svg></button>
@@ -211,6 +224,7 @@
   <div id="bossbar" class="hidden">
     <div class="bname"><svg class="ic sm"><use href="#i-crown"/></svg><span id="bname-txt">CỔ LONG HƯ KHÔNG · DVALOS</span><span class="b-auras" id="boss-auras"></span></div>
     <div class="bbar"><i id="boss-hp"></i></div>
+    <div class="bpoise" title="Thanh Thế Đứng — Đầy 100% sẽ Phá Thế Choáng Boss!"><i id="boss-poise"></i></div>
     <div class="bsub" id="boss-sub">Cấp 20 · Giai đoạn 1 / 3</div>
   </div>
 
@@ -218,7 +232,7 @@
   <div id="hero-bar">
     <div id="hero-name"></div>
     <div class="hbar"><i id="hero-hp"></i><i id="hero-sh" class="sh-bar"></i><span id="hero-hp-txt">1000 / 1000</span></div>
-    <div class="h-sub" id="hero-hint">LMB: Đánh · Chuột Phải/R: Block &amp; Parry · E/Q · V: Kỹ Năng Chế Tạo · K: Lò Rèn · T: Sự Kiện · C: Build · F2: PvP</div>
+    <div class="h-sub" id="hero-hint">LMB: Đánh · RMB/R: Parry · X: Kết Liễu · Z: Ngự Kiếm · Y: Thời Tiết · H: Thâm Cảnh · K: Lò Rèn · T: Sự Kiện</div>
   </div>
 
   <!-- Bottom Right: Circular Elemental Action Buttons -->
@@ -229,7 +243,15 @@
     <button class="act-btn act-sm act-v" id="btn-v" title="Kỹ năng Chế Tạo (V) — Mở Lò Rèn [K] để chế tạo!"><svg class="ic sm" id="ico-v"><use href="#i-forge"/></svg><div class="acd" id="cd-v"></div><b id="txt-v"></b><span class="ak">V</span></button>
     <button class="act-btn act-sm act-spr" id="btn-spr" title="Chạy nhanh / Né Hoàn Hảo (Shift)"><svg class="ic sm"><use href="#i-sprint"/></svg><span class="ak">SHF</span></button>
     <button class="act-btn act-sm act-blk" id="btn-blk" title="Giữ Đỡ Đòn / Đỡ Hoàn Hảo Parry (Chuột Phải hoặc R)"><svg class="ic sm"><use href="#i-shield"/></svg><span class="ak">R</span></button>
+    <button class="act-btn act-sm act-mount" id="btn-mount" title="Ngự Kiếm Tinh Hà — Bay lướt tốc độ cao (Z)"><svg class="ic sm"><use href="#i-mount"/></svg><span class="ak">Z</span></button>
     <button class="act-btn act-sm act-jmp" id="btn-jmp" title="Nhảy / Bung Cánh Gió (Space)"><svg class="ic sm"><use href="#i-wing"/></svg><span class="ak">SPC</span></button>
+  </div>
+
+  <!-- Live Spiral Abyss Banner -->
+  <div id="abyss-banner" class="hidden">
+    <span id="ab-ban-txt">🌀 La Hoàn Tầng 1 · ★★★ · 01:50</span>
+    <span id="ab-ban-bless"></span>
+    <button id="ab-ban-exit" type="button">Rời Thâm Cảnh</button>
   </div>
 
   <!-- Live World Event Banner -->
@@ -299,6 +321,17 @@
 
 <!-- Modals -->
 <div id="panel" class="hidden"></div>
+
+<!-- Roguelite Blessing Draft Modal (La Hoàn Thâm Cảnh) -->
+<div id="blessing-modal" class="hidden">
+  <div class="bl-wrap">
+    <div class="eyebrow" style="color:#d4a0ff">LA HOÀN THÂM CẢNH · PHƯỚC LÀNH ROGUELITE</div>
+    <h2 id="bl-title">Chọn 1 Phước Lành Tinh Tú</h2>
+    <p id="bl-sub">Hiệu ứng cộng dồn suốt chuyến chinh phục Thâm Cảnh!</p>
+    <div id="bl-cards" class="bl-cards"></div>
+    <button id="bl-cancel" class="inv-no" type="button" style="margin-top:12px">Hủy / Quay lại</button>
+  </div>
+</div>
 
 <!-- Wish Reveal Animation Screen -->
 <div id="wish-fx" class="hidden">

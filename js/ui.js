@@ -1,5 +1,5 @@
 'use strict';
-import { ELEMENTS, HERO_DEFS, ZONES, ITEMS, COOK_RECIPES, ARTIFACT_SLOTS, ART_SETS, ART_SET_DEFS, QUESTS, WEAPON_POOL, SHOP_ITEMS } from './data.js';
+import { ELEMENTS, HERO_DEFS, ZONES, ITEMS, COOK_RECIPES, ARTIFACT_SLOTS, ART_SETS, ART_SET_DEFS, QUESTS, WEAPON_POOL, SHOP_ITEMS, WEATHER_MODES } from './data.js';
 import { BANNERS, executeWish } from './wish.js';
 import { $, el, ico, clamp, TAU } from './core.js';
 import { WORLD_SIZE, WORLD_HALF, STATUE, CITY, ISLE, CRAG, SNOW, VOID, getHeight, getZone, WATER_Y } from './world.js';
@@ -8,14 +8,15 @@ import { CLOUD } from './cloud.js';
 import { STORY_SAGAS, STORY_ACTS, SIDE_STORIES, getActiveStoryAct, getStoryAlignmentLabel } from './story.js';
 import {
   BUILD_PRESETS, CRAFTED_ACTIVE_SKILLS, CRAFTED_PASSIVE_SKILLS, WEAPON_RECIPES, ALCHEMY_RECIPES,
-  artifactMainVal, weaponAtkVal, weaponCritVal, getSkillDef, getPassiveDef,
+  artifactMainVal, weaponAtkVal, weaponCritVal, getSkillDef, getPassiveDef, computePartyResonances,
 } from './craft.js';
 import { WORLD_EVENTS, EVENT_MILESTONES, EVENT_SHOP } from './events.js';
+import { ABYSS_FLOORS, ABYSS_STAR_MILESTONES, ACHIEVEMENTS, totalAbyssStars, getBlessingDef } from './abyss.js';
 
 export function createUI(api) {
   const { G, getWorld, getHeroDef, switchHero, swapPartySlot, teleportTo, levelUpHero, upgradeTalent, equipWeapon, buyShopItem, claimMail, cookItem, useFood, questProg, saveGame, applyQuality, setClock, recalcHero } = api;
   const $panel = $('#panel'), $dlg = $('#dialog');
-  let curPanel = null, charTab = 'stats', bagTab = 'items', craftTab = 'wp', evTab = 'live', curHeroId = 'traveler';
+  let curPanel = null, charTab = 'stats', bagTab = 'items', craftTab = 'wp', evTab = 'live', abyssTab = 'floors', questTab = 'story', curHeroId = 'traveler';
   let artCraftSet = ART_SETS[0], artCraftSlot = ARTIFACT_SLOTS[0].id;
   let wishTab = 'char1', histPage = 0, revealTimer = null;
   let lastMiniAt = 0, lastTrackerHtml = '', lastAccTxt = '', lastCoordTxt = '', lastHeroName = '';
@@ -113,14 +114,64 @@ export function createUI(api) {
     else pr.classList.add('hidden');
 
     const bb = $('#bossbar');
-    const activeBoss = (G.enemies || []).find((e) => !e.dead && (e.type === 'boss' || e.type === 'event_overlord') && Math.hypot(G.p.x - e.x, G.p.z - e.z) < 55);
+    const activeBoss = (G.enemies || []).find((e) => !e.dead && (!G.abyssRun ? !e.abyssId : !!e.abyssId) && (e.type === 'boss' || e.type === 'event_overlord' || e.type === 'abyss_sovereign') && Math.hypot(G.p.x - e.x, G.p.z - e.z) < 58);
     if (activeBoss) {
       bb.classList.remove('hidden');
       $('#bname-txt').textContent = activeBoss.name.toUpperCase();
       $('#boss-hp').style.width = `${clamp(activeBoss.hp / activeBoss.maxHp, 0, 1) * 100}%`;
+      const bpEl = $('#boss-poise');
+      if (bpEl) bpEl.style.width = `${activeBoss.stunT > 0 ? 100 : clamp(activeBoss.poise || 0, 0, 100)}%`;
       $('#boss-auras').textContent = activeBoss.aura ? ELEMENTS[activeBoss.aura].badge : '';
-      $('#boss-sub').textContent = `Cấp ${activeBoss.lvl} (WL ${G.power?.wl || 0}) · ${Math.ceil(activeBoss.hp)} / ${Math.ceil(activeBoss.maxHp)}`;
+      const phLbl = activeBoss.stunT > 0 ? '💫 CHOÁNG [X]!' : `Giai đoạn ${activeBoss.phase || 1}/3${activeBoss.phase >= 3 ? ' CUỒNG NỘ' : ''}`;
+      $('#boss-sub').textContent = `Cấp ${activeBoss.lvl} · ${phLbl} · ${Math.ceil(activeBoss.hp)} / ${Math.ceil(activeBoss.maxHp)}`;
     } else bb.classList.add('hidden');
+
+    // Live DPS & Peak Hit, Finisher Prompt, Intro Ready, Weather, Resonances, Mount, Abyss Banner
+    const dpsChip = $('#dps-chip');
+    if (dpsChip) {
+      const showDps = G.state === 'play' && (G.t - (G.dpsLastHitAt || -99) < 4.5);
+      dpsChip.classList.toggle('hidden', !showDps);
+      if (showDps) {
+        const dv = $('#dps-val'), mv = $('#maxhit-val');
+        if (dv) dv.textContent = (api.getDps?.() || 0).toLocaleString('vi-VN');
+        if (mv) mv.textContent = (G.stats?.maxHit || 0).toLocaleString('vi-VN');
+      }
+    }
+    const finChip = $('#finisher-chip');
+    if (finChip) finChip.classList.toggle('hidden', !(G.state === 'play' && api.getFinisherTarget?.()));
+    const introChip = $('#intro-chip');
+    if (introChip) {
+      const nearMob = G.state === 'play' && G.enemies.some((e) => !e.dead && !e.dummy && (!G.abyssRun ? !e.abyssId : !!e.abyssId) && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 18);
+      introChip.classList.toggle('hidden', !(nearMob && (G.introCharge || 0) >= 100 && G.party.length > 1));
+    }
+    const wxChip = $('#weather-chip');
+    if (wxChip) {
+      const wi = WEATHER_MODES[G.weather] || WEATHER_MODES.clear;
+      wxChip.textContent = `${wi.icon} ${wi.name}`;
+    }
+    const resoChip = $('#reso-chip');
+    if (resoChip) {
+      const resos = computePartyResonances(G);
+      if (resos.length) {
+        resoChip.classList.remove('hidden');
+        resoChip.textContent = `✦ ${resos.map((r) => r.name.replace(' Cộng Hưởng', '')).join(' · ')}`;
+        resoChip.title = resos.map((r) => `${r.name}: ${r.desc}`).join('\n');
+      } else resoChip.classList.add('hidden');
+    }
+    const mBtn = $('#btn-mount');
+    if (mBtn) mBtn.classList.toggle('on', !!G.mountOn);
+    const abBan = $('#abyss-banner');
+    if (abBan) {
+      const run = api.getAbyssRun?.();
+      if (run && G.state === 'play') {
+        abBan.classList.remove('hidden');
+        const mm = Math.floor(Math.max(0, run.timer) / 60), ss = Math.floor(Math.max(0, run.timer) % 60).toString().padStart(2, '0');
+        const stNow = run.mode === 'floor' ? (run.elapsed <= run.def.time3 ? '★★★' : run.elapsed <= run.def.time2 ? '★★' : '★') : `Kỷ lục: ${G.abyss?.endlessBest || 0}`;
+        const abTxt = $('#ab-ban-txt'), abBl = $('#ab-ban-bless');
+        if (abTxt) abTxt.textContent = run.mode === 'endless' ? `🌀 Tháp Vô Tận Đợt ${run.waveNum} · ${stNow} · ${mm}:${ss}` : `🌀 La Hoàn Tầng ${run.floor} · Đợt ${run.waveIdx + 1}/${run.def.waves.length} · ${stNow} · ${mm}:${ss}`;
+        if (abBl) abBl.textContent = (run.blessings || []).map((bid) => getBlessingDef(bid)?.name || '').filter(Boolean).join(' · ');
+      } else abBan.classList.add('hidden');
+    }
 
     const act = getActiveStoryAct(G.story);
     let trHtml = '';
@@ -260,6 +311,7 @@ export function createUI(api) {
     else if (curPanel === 'cook') renderCook();
     else if (curPanel === 'craft') renderCraft();
     else if (curPanel === 'events') renderEvents();
+    else if (curPanel === 'abyss') renderAbyss();
     else if (curPanel === 'coop') renderCoop();
     else if (curPanel === 'pause') renderPause();
     else if (curPanel === 'help') renderHelp();
@@ -281,8 +333,13 @@ export function createUI(api) {
         <div style="display:flex;gap:4px;flex-wrap:wrap;margin-top:4px">${[0, 1, 2, 3].map((s) => `<button class="btn-gold" style="padding:4px 8px;font-size:11px" data-sw="${h.id}:${s}" ${inIdx === s ? 'disabled' : ''}>Vào #${s + 1}</button>`).join('')}</div>
       </div>`;
     }).join('');
+    const resos = computePartyResonances(G);
+    const resoHtml = resos.length
+      ? resos.map((r) => `<span class="build-pill" style="border-color:${r.color};color:${r.color}">✦ ${r.name}: ${r.desc}</span>`).join(' ')
+      : '<span style="font-size:11.5px;color:#aebcd6">Xếp 2 tướng cùng hệ hoặc 4 tướng 4 hệ khác nhau để kích hoạt Cộng Hưởng Đội Hình!</span>';
     $panel.innerHTML = `<div class="win">${head('team', `Thiết Lập Đội Hình (${G.roster.length}/8 Nhân vật đã mở)`)}
-      <div style="font-size:12px;color:var(--gold2);margin-bottom:8px">Đội hình đang xuất trận (phím 1–4):</div>
+      <div style="font-size:12px;color:var(--gold2);margin-bottom:6px">Đội hình đang xuất trận (phím 1–4):</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">${resoHtml}</div>
       <div class="item-grid" style="margin-bottom:14px">${curHtml}</div>
       <div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Hoàn thành Cốt Truyện (Chương I–III) để chiêu mộ Diễm Ly, Băng Dao, Lôi Vân &amp; quay Cầu Nguyện F3 để mở thêm Hải Lam 5★, Nham Quân 5★, Thảo Miên 4★, Phong Vũ 4★!</div>
       <div class="item-grid">${rosterHtml}</div></div>`;
@@ -798,11 +855,91 @@ export function createUI(api) {
   }).join('')}</div>`;
   function renderCook() { $panel.innerHTML = `<div class="win">${head('cook', 'Nồi Nấu Ăn')}${renderCookHtml()}</div>`; $panel.querySelectorAll('[data-cook]').forEach((b) => (b.onclick = () => { cookItem(b.dataset.cook); renderCook(); })); }
 
+  function renderAbyss() {
+    const ab = G.abyss || { bestFloor: 0, stars: {}, endlessBest: 0, claimedStarMilestones: {} };
+    const totStars = totalAbyssStars(ab);
+    const tabs = `<div class="tabs">
+      <button data-abt="floors" class="${abyssTab === 'floors' ? 'on' : ''}">12 Tầng Thâm Cảnh</button>
+      <button data-abt="endless" class="${abyssTab === 'endless' ? 'on' : ''}">Tháp Vô Tận (Endless)</button>
+      <button data-abt="stars" class="${abyssTab === 'stars' ? 'on' : ''}">Mốc Sao (${totStars}/36★)</button>
+    </div>`;
+    let body = '';
+    if (abyssTab === 'floors') {
+      body = `<div class="abyss-grid">${ABYSS_FLOORS.map((f) => {
+        const st = ab.stars?.[f.floor] || 0;
+        const isBoss = f.floor >= 8;
+        const starStr = `${'★'.repeat(st)}${'☆'.repeat(3 - st)}`;
+        return `<div class="abyss-card ${isBoss ? 'boss' : ''}">
+          <h4><span>Tầng ${f.floor} · ${f.name}</span><span class="abyss-stars">${starStr}</span></h4>
+          <div style="font-size:11px;color:#d6def8">${f.subtitle}</div>
+          <div style="font-size:10.5px;color:#ffd878">3★: ≤${f.time3}s · HP ×${f.hpMult} · Thưởng đầu: +${f.firstRewards.primo}★${f.firstRewards.artStar ? ' + TDV 5★' : ''}</div>
+          <button class="btn-gold" data-abgo="${f.floor}" style="margin-top:4px">${st > 0 ? 'Khiêu chiến lại' : 'Khiêu chiến'}</button>
+        </div>`;
+      }).join('')}</div>`;
+    } else if (abyssTab === 'endless') {
+      body = `<div class="char-card" style="border-color:#c48aff;text-align:center;padding:24px">
+        <div style="font-family:var(--f-display);font-size:32px;color:#e8c8ff;font-weight:700">∞ THÁP VÔ TẬN</div>
+        <p style="font-size:13px;color:#dce6ff;max-width:560px;margin:8px auto 14px">Quái &amp; Song Boss tăng sức mạnh không giới hạn mỗi đợt. Sau mỗi đợt thắng bạn được <b>hồi 35% HP, nhận thưởng leo thang và chọn thêm 1 Phước Lành Roguelite (cộng dồn tối đa 6 thẻ!)</b> để tạo build thần thánh!</p>
+        <div style="font-size:15px;color:#ffe066;font-weight:800;margin-bottom:14px">🏆 Kỷ lục cao nhất của bạn: Đợt ${ab.endlessBest || 0}</div>
+        <button class="big primary" id="btn-endless-go">Bước vào Tháp Vô Tận</button>
+      </div>`;
+    } else {
+      body = `<div class="item-grid">${ABYSS_STAR_MILESTONES.map((m) => {
+        const claimed = !!ab.claimedStarMilestones?.[m.need];
+        const ok = totStars >= m.need && !claimed;
+        const rw = [];
+        if (m.rewards.primo) rw.push(`+${m.rewards.primo}★`);
+        if (m.rewards.mora) rw.push(`+${m.rewards.mora} Mora`);
+        if (m.rewards.intertwined) rw.push(`+${m.rewards.intertwined} Duyên`);
+        if (m.rewards.artStar) rw.push(`TDV ${m.rewards.artStar}★`);
+        return `<div class="item-card" style="border-color:${claimed ? '#7ef7cc' : ok ? '#ffe066' : 'rgba(255,255,255,.16)'}">
+          <b style="color:${claimed ? '#7ef7cc' : '#ffe066'}">${m.name}</b>
+          <div style="font-size:11.5px;color:#dce6ff">Thưởng: ${rw.join(' · ')}</div>
+          <button class="btn-gold" data-abclaim="${m.need}" ${ok ? '' : 'disabled'}>${claimed ? 'Đã nhận ✓' : `${totStars}/${m.need}★`}</button>
+        </div>`;
+      }).join('')}</div>`;
+    }
+    $panel.innerHTML = `<div class="win">${head('abyss', `La Hoàn Thâm Cảnh · ${totStars}/36★ · Kỷ lục Vô Tận: Đợt ${ab.endlessBest || 0}`)}
+      <div class="wish-cur" style="margin-bottom:8px">
+        <span><b style="color:#e8c8ff">🌀 Tầng cao nhất:</b> ${ab.bestFloor || 0}/12</span>
+        <span><b style="color:#ffe47a">⚔ Lực Chiến:</b> ${G.power?.cp || 480} CP</span>
+        <span><b style="color:#7ef7cc">💡 Mẹo:</b> Chọn Phước Lành trước trận · Dùng [X] Kết Liễu &amp; Parry!</span>
+      </div>
+      ${tabs}${body}</div>`;
+    $panel.querySelectorAll('[data-abt]').forEach((b) => (b.onclick = () => { abyssTab = b.dataset.abt; renderAbyss(); }));
+    $panel.querySelectorAll('[data-abgo]').forEach((b) => (b.onclick = () => api.startAbyssFloor?.(+b.dataset.abgo)));
+    const eg = $('#btn-endless-go'); if (eg) eg.onclick = () => api.startEndlessAbyss?.();
+    $panel.querySelectorAll('[data-abclaim]').forEach((b) => (b.onclick = () => { api.claimAbyssStarMilestone?.(+b.dataset.abclaim); renderAbyss(); }));
+  }
+
   function renderQuest() {
     const curAct = G.story?.act || 1;
     const titleStr = G.story?.title || 'Kẻ Ngoại Lai';
     const alignStr = getStoryAlignmentLabel(G.story);
     const doneActs = Math.min(STORY_ACTS.length, curAct - 1);
+    const achClaimedCount = Object.keys(G.achievements?.claimed || {}).length;
+    const qTabs = `<div class="tabs"><button data-qt="story" class="${questTab === 'story' ? 'on' : ''}">Cốt Truyện &amp; Nhiệm Vụ (${doneActs}/18)</button><button data-qt="ach" class="${questTab === 'ach' ? 'on' : ''}">🏆 Thành Tựu (${achClaimedCount}/${ACHIEVEMENTS.length})</button></div>`;
+    if (questTab === 'ach') {
+      const achHtml = ACHIEVEMENTS.map((a) => {
+        const pr = a.progress(G);
+        const claimed = !!G.achievements?.claimed?.[a.id];
+        const done = pr.cur >= pr.max;
+        const pct = clamp(pr.cur / pr.max, 0, 1) * 100;
+        return `<div class="item-card" style="border-color:${claimed ? '#7ef7cc' : done ? '#ffe066' : 'rgba(255,255,255,.16)'}">
+          <b style="color:${claimed ? '#7ef7cc' : '#ffe066'}">🏆 ${a.name}</b>
+          <div style="font-size:11.5px;color:#dce6ff">${a.desc}</div>
+          <div class="ach-bar"><i style="width:${pct}%"></i></div>
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-top:4px;font-size:11px;color:#9cf7ab">
+            <span>${pr.cur.toLocaleString('vi-VN')} / ${pr.max.toLocaleString('vi-VN')} · +${a.primo}★${a.title ? ` · Danh hiệu` : ''}</span>
+            <button class="btn-gold" style="padding:4px 10px;font-size:11px" data-achclaim="${a.id}" ${(done && !claimed) ? '' : 'disabled'}>${claimed ? 'Đã nhận ✓' : done ? 'Nhận thưởng' : 'Chưa đạt'}</button>
+          </div>
+        </div>`;
+      }).join('');
+      $panel.innerHTML = `<div class="win">${head('trophy', `Thành Tựu &amp; Danh Hiệu (${achClaimedCount}/${ACHIEVEMENTS.length}) · ${titleStr}`)}${qTabs}<div class="item-grid">${achHtml}</div></div>`;
+      $panel.querySelectorAll('[data-qt]').forEach((b) => (b.onclick = () => { questTab = b.dataset.qt; renderQuest(); }));
+      $panel.querySelectorAll('[data-achclaim]').forEach((b) => (b.onclick = () => { api.claimAchievement?.(b.dataset.achclaim); renderQuest(); }));
+      return;
+    }
     const storyHtml = STORY_SAGAS.map((sg) => {
       const actsHtml = STORY_ACTS.filter((a) => a.saga === sg.id).map((a) => {
         const done = curAct > a.act;
@@ -833,7 +970,7 @@ export function createUI(api) {
       return `<div class="q-card ${done ? 'done' : ''}"><h4><span>📜 ${s.name}</span><span>${done ? '✓ Hoàn thành' : prg}</span></h4><div style="font-size:12px;color:#dce4f5">${s.desc}</div><div style="font-size:11px;color:#9cf7ab;margin-top:3px">Thưởng: ${s.rewards.primo}★ · ${s.rewards.mora} Mora</div></div>`;
     }).join('');
     const extraHtml = QUESTS.map((q) => { const done = !!G.qDone[q.id]; return `<div class="q-card ${done ? 'done' : ''}"><h4><span>${q.name}</span><span>${done ? '✓ Hoàn thành' : `${questProg(q.id)}/${q.goal}`}</span></h4><div style="font-size:12px;color:#dce4f5">${q.desc}</div><div style="font-size:11px;color:var(--gold2);margin-top:3px">Thưởng: ${q.primo}★ · ${q.mora} Mora · ${q.ar} AR EXP</div></div>`; }).join('');
-    $panel.innerHTML = `<div class="win">${head('quest', `Sử Thi Aetheria (${doneActs}/18 Chương) · ${titleStr}`)}
+    $panel.innerHTML = `<div class="win">${head('quest', `Sử Thi Aetheria (${doneActs}/18 Chương) · ${titleStr}`)}${qTabs}
       <div class="wish-cur" style="margin-bottom:10px">
         <span><b style="color:#ffe48c">📖 Tiến độ Chính Tuyến:</b> ${doneActs} / 18 Chương (6 Đại Hồi)</span>
         <span><b style="color:#8cf7e0">⚖ Đạo Lộ:</b> ${alignStr}</span>
@@ -844,6 +981,7 @@ export function createUI(api) {
       ${sideHtml}
       <div style="font-size:12.5px;color:#98e8ff;font-weight:700;margin:14px 0 8px">🧭 NHIỆM VỤ KHÁM PHÁ THẾ GIỚI</div>
       ${extraHtml}</div>`;
+    $panel.querySelectorAll('[data-qt]').forEach((b) => (b.onclick = () => { questTab = b.dataset.qt; renderQuest(); }));
     $panel.querySelectorAll('[data-replay]').forEach((b) => (b.onclick = () => {
       const a = STORY_ACTS.find((x) => x.act === +b.dataset.replay);
       if (a && api.replayStoryAct) { closePanel(); api.replayStoryAct(a); }
@@ -1030,7 +1168,7 @@ export function createUI(api) {
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu · <kbd>G</kbd> <b>Tia Sáng &amp; Tinh Linh Lyra dẫn đường</b><br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> giữ <b>Đỡ Đòn (Block)</b> — đỡ đúng lúc (0.24s) <b>PHẢN ĐÒN (Parry)</b> làm choáng đối thủ!<br><kbd>E</kbd>/<kbd>Q</kbd> Kỹ năng tướng · <kbd>V</kbd> <b>Kỹ Năng Chế Tạo</b> · <kbd>K</kbd> <b>Lò Rèn, Craft Đồ &amp; Craft Kỹ Năng</b> · <kbd>T</kbd> <b>Sự Kiện Thế Giới kiếm đồ</b><br><kbd>C</kbd> <b>Lối Build, Cường hóa, Thiên phú 1–15</b> · <kbd>J</kbd> <b>18 Chương Sử Thi</b> · <kbd>F2</kbd> Co-Op &amp; PvP · <kbd>F3</kbd> Cầu Nguyện`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu · <kbd>G</kbd> <b>Tinh Linh Lyra dẫn đường</b><br><kbd>Chuột Phải</kbd> / <kbd>R</kbd> <b>Block &amp; Parry</b> · <kbd>X</kbd> <b>Kết Liễu Tuyệt Kỹ</b> khi quái Choáng/Đóng Băng · <kbd>1–4</kbd> đầy thanh <b>Xuất Trận Liên Kích</b>!<br><kbd>Z</kbd> <b>Ngự Kiếm Tinh Hà</b> (lướt 34 m/s qua mặt nước!) · <kbd>Y</kbd> <b>Thời Tiết Động</b> · <kbd>H</kbd> <b>La Hoàn 12 Tầng &amp; Tháp Vô Tận</b><br><kbd>E</kbd>/<kbd>Q</kbd>/<kbd>V</kbd> Kỹ năng · <kbd>K</kbd> Lò Rèn · <kbd>T</kbd> Sự Kiện · <kbd>C</kbd> Build · <kbd>J</kbd> Cốt truyện &amp; Thành tựu · <kbd>F2</kbd> Co-Op &amp; PvP · <kbd>F3</kbd> Cầu Nguyện`;
 
   /* ----- Sân Khấu Cắt Cảnh Cốt Truyện Có Lựa Chọn Phân Nhánh ----- */
   function playStoryScene(chapterLabel, lines, onComplete, onChoice) {

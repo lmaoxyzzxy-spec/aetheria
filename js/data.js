@@ -229,6 +229,16 @@ export const ENEMY_DEFS = {
   void_knight: { name: 'Kỵ Sĩ Hư Không', lvl: 18, hp: 2650, atk: 205, el: 'electro', r: 1.35, ar: 145, mora: 1050, drops: ['abyss_shard', 'astral_ore', 'skill_scroll'], elite: true },
   boss: { name: 'Cổ Long Hư Không · Dvalos', lvl: 20, hp: 8800, atk: 240, el: 'electro', r: 3.1, ar: 500, mora: 3500, drops: ['crystal_ore', 'boss_core', 'abyss_shard', 'talent_book'], boss: true },
   event_overlord: { name: 'Chúa Tể Hư Không Đột Biến', lvl: 22, hp: 9600, atk: 255, el: 'pyro', r: 2.8, ar: 560, mora: 4200, drops: ['boss_core', 'abyss_shard', 'astral_ore', 'skill_scroll'], boss: true },
+  abyss_sovereign: { name: 'Thần Sứ Vực Sâu · Aetherion', lvl: 25, hp: 11800, atk: 275, el: 'electro', r: 2.5, ar: 680, mora: 5200, drops: ['boss_core', 'abyss_shard', 'astral_ore', 'skill_scroll', 'talent_book'], boss: true, ranged: true },
+  training_dummy: { name: 'Mộc Nhân Thử Sát Thương', lvl: 1, hp: 999999, atk: 0, el: null, r: 1.05, ar: 0, mora: 0, drops: [], dummy: true },
+};
+
+export const WEATHER_MODES = {
+  clear:  { name: 'Nắng Trong',     icon: '☀',  buff: 'Bầu trời quang đãng' },
+  rain:   { name: 'Mưa Nguyên Tố',  icon: '🌧', buff: 'Tự gắn ấn Thủy lên quái (dễ Đóng Băng / Bốc Hơi / Điện Cảm!)' },
+  storm:  { name: 'Bão Sấm Sét',    icon: '⛈', buff: 'Gắn ấn Thủy + Sét trời giáng ngẫu nhiên · +20% ST Lôi!' },
+  meteor: { name: 'Mưa Sao Băng',   icon: '🌠', buff: '+15% Tỷ Lệ Bạo Kích & +30% Hiệu Quả Nạp Nộ!' },
+  snow:   { name: 'Bão Tuyết',      icon: '❄',  buff: '+20% ST Băng & làm chậm quái!' },
 };
 
 export const QUESTS = [
