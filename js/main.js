@@ -54,7 +54,7 @@ const G = {
 let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer, coop;
 let footDustT = 0, activeLey = null, storyPlaying = false, autoSaveT = 0, pendingInviteRow = null;
 let partPool = null, partSlots = [], partCursor = 0, perfFrame = 0, hudAccum = 0, drsScale = 1.0, drsAccumT = 0, drsFrames = 0, lastSceneDC = 0;
-const partDummy = new THREE.Object3D(), partColor = new THREE.Color();
+const partDummy = new THREE.Object3D(), partColor = new THREE.Color(), partUp = new THREE.Vector3(0, 1, 0), partVel = new THREE.Vector3();
 const MAX_PARTS = 260;
 const sunProjVec = new THREE.Vector3();
 const heroMeshMap = new Map();
@@ -361,8 +361,8 @@ function teleportTo(wpId) {
   UI.toast(`Đã dịch chuyển tới <b>${wp.name}</b>`, 'good'); SFX.play('teleport');
 }
 
-/* ----- VFX, Pool Hạt InstancedMesh 0-GC, Hạt Năng Lượng, Hạt Thảo & Mảnh Khiên Kết Tinh ----- */
-const pGeo = new THREE.OctahedronGeometry(0.18, 0);
+/* ----- VFX, Pool Tia Lửa Kéo Giãn 0-GC, Hạt Năng Lượng, Hạt Thảo & Mảnh Khiên Kết Tinh ----- */
+const pGeo = new THREE.ConeGeometry(0.052, 0.78, 4);
 function initParticlePool() {
   const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   partPool = new THREE.InstancedMesh(pGeo, mat, MAX_PARTS);
@@ -1267,6 +1267,9 @@ function applyRenderScale() {
   composer.setSize(innerWidth, innerHeight);
   // Half-resolution Bloom Pass -> giảm 4 lần số pixel làm mờ Bloom!
   bloomPass.setSize(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5)));
+  if (gradingPass?.uniforms?.uTexel) {
+    gradingPass.uniforms.uTexel.value.set(1 / Math.max(1, innerWidth * pr), 1 / Math.max(1, innerHeight * pr));
+  }
 }
 
 function applyQuality() {
@@ -1869,8 +1872,13 @@ function updateFX(dt, dtReal = dt) {
         s.vy -= 11 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
         const sc = clamp(s.life / s.max, 0, 1);
         partDummy.position.set(s.x, s.y, s.z);
-        partDummy.rotation.set(s.life * 6, s.life * 8, 0);
-        partDummy.scale.setScalar(sc);
+        partVel.set(s.vx, s.vy, s.vz);
+        const spdL = partVel.length();
+        if (spdL > 0.05) {
+          partVel.divideScalar(spdL);
+          partDummy.quaternion.setFromUnitVectors(partUp, partVel);
+        }
+        partDummy.scale.set(0.75 + sc * 0.45, sc * clamp(0.65 + spdL * 0.14, 0.65, 2.2), 0.75 + sc * 0.45);
         partDummy.updateMatrix();
         partPool.setMatrixAt(i, partDummy.matrix);
       }
@@ -1895,9 +1903,17 @@ function updateFX(dt, dtReal = dt) {
       f.mesh.scale.setScalar(0.25 + e * 0.95);
       f.mesh.material.uniforms.uProg.value = u; f.mesh.material.uniforms.uTime.value = G.t;
     } else if (f.kind === 'eruption') {
-      f.mesh.children.forEach((c) => { const lu = clamp((f.t - c.userData.delay) / 0.18, 0, 1); c.scale.set(1, Math.max(0.001, 1 - Math.pow(1 - lu, 3)), 1); });
+      f.mesh.children.forEach((c) => { const lu = clamp((f.t - c.userData.delay) / 0.16, 0, 1); c.scale.set(1, Math.max(0.001, 1 - Math.pow(1 - lu, 3)), 1); });
       const fade = u > 0.62 ? 1 - (u - 0.62) / 0.38 : 1;
-      f.mesh.traverse((o) => { const m = o.material; if (m && m.userData && m.userData.baseOp !== undefined) m.opacity = m.userData.baseOp * fade; });
+      f.mesh.traverse((o) => {
+        const m = o.material;
+        if (!m) return;
+        if (m.uniforms?.uTime) m.uniforms.uTime.value = G.t;
+        if (m.userData && m.userData.baseOp !== undefined) {
+          if (m.uniforms?.uOp) m.uniforms.uOp.value = m.userData.baseOp * fade;
+          else m.opacity = m.userData.baseOp * fade;
+        }
+      });
     } else if (f.kind === 'column') {
       f.mesh.scale.set(1 + u * 0.35, Math.min(1, f.t / 0.14), 1 + u * 0.35);
       f.mesh.material.uniforms.uTime.value = G.t; f.mesh.material.uniforms.uProg.value = u;
@@ -2035,7 +2051,7 @@ function initThree() {
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
   preloadCoreAvatars();
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))), 0.22, 0.45, 0.96);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))), 0.18, 0.24, 0.99);
   composer.addPass(bloomPass);
   gradingPass = createAnimeGradingPass();
   composer.addPass(gradingPass);
@@ -2210,7 +2226,7 @@ function frame(now) {
   updateSky(dt); updateFX(dt, dt0); updateCamera(dt0);
   // Cập nhật ShadowMap ở 30Hz (mỗi 2 khung hình -> giảm 50% tải bóng GPU!)
   if (renderer.shadowMap.enabled && (perfFrame % 2 === 0)) renderer.shadowMap.needsUpdate = true;
-  applyCamPost(gradingPass, bloomPass, 0.22);
+  applyCamPost(gradingPass, bloomPass, 0.18);
   if (bloomPass.enabled) composer.render(); else renderer.render(scene, camera);
   // Throttle HUD xuống 20Hz để giải phóng CPU main-thread!
   hudAccum += dt0;
