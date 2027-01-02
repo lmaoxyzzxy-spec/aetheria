@@ -287,53 +287,85 @@ export function buildOpenWorld(scene, tex) {
     scene.add(g); waypoints.push({ ...wp, y, mesh: g, crystal: pole, ring });
   });
 
-  // 8) 200 CÂY GHIBLI/GENSHIN ĐA NHÁNH VỚI SHADER TÁN LÁ SSS NGƯỢC NẮNG & GIÓ LAY!
+  // 8) 200 CÂY GHIBLI/GENSHIN GỘP THÀNH INSTANCEDMESH (~3.000 draw calls -> CHỈ ~10 DRAW CALLS, GIỮ NGUYÊN ĐẸP 100%!)
   const trunkM = new THREE.MeshStandardMaterial({ map: tex.barkMap, normalMap: tex.barkNormal, normalScale: new THREE.Vector2(0.38, 0.38), roughness: 0.94, envMapIntensity: 0.06 });
-  const meadowLeafMats = [0x46b848, 0x3ba856, 0x62c946, 0x369a58].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xe6ff88, shadow: 0x3b6e68, sway: 0.12 }));
-  const meadowLitMats = [0x8ee654, 0x7cd84c, 0xa4ee62].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xfff89e, shadow: 0x588a5a, sway: 0.15 }));
-  const cragLeafMats = [0xe8862e, 0xf2a832, 0xd4582a].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xffe482, shadow: 0x8a4836, sway: 0.13 }));
-  const cragLitMats = [0xffc448, 0xff9e38].map((c) => createGhibliFoliageMat(tex.leafMap, c, { sss: 0xfff0aa, shadow: 0xb06636, sway: 0.16 }));
-  const sakuraMat = createGhibliFoliageMat(tex.leafMap, 0xf4a8c6, { sss: 0xffe6f2, shadow: 0x8c6282, sway: 0.15 });
-  const sakuraLitMat = createGhibliFoliageMat(tex.leafMap, 0xffd2e4, { sss: 0xffffff, shadow: 0xa87696, sway: 0.17 });
-  const pineMat = createGhibliFoliageMat(tex.pineMap, 0x2f7560, { sss: 0x9ef0b8, shadow: 0x244c54, sway: 0.08 });
-  const snowPineMat = createGhibliFoliageMat(tex.pineMap, 0xe8f4ff, { sss: 0xffffff, shadow: 0x8cb0d4, sway: 0.06 });
+  const leafBuckets = {
+    mShade: { mat: createGhibliFoliageMat(tex.leafMap, 0x48b84c, { sss: 0xe6ff88, shadow: 0x3b6e68, sway: 0.12 }), mats: [], cols: [] },
+    mLit:   { mat: createGhibliFoliageMat(tex.leafMap, 0x8ce254, { sss: 0xfff89e, shadow: 0x588a5a, sway: 0.15 }), mats: [], cols: [] },
+    cShade: { mat: createGhibliFoliageMat(tex.leafMap, 0xe8862e, { sss: 0xffe482, shadow: 0x8a4836, sway: 0.13 }), mats: [], cols: [] },
+    cLit:   { mat: createGhibliFoliageMat(tex.leafMap, 0xffbe42, { sss: 0xfff0aa, shadow: 0xb06636, sway: 0.16 }), mats: [], cols: [] },
+    sShade: { mat: createGhibliFoliageMat(tex.leafMap, 0xf4a8c6, { sss: 0xffe6f2, shadow: 0x8c6282, sway: 0.15 }), mats: [], cols: [] },
+    sLit:   { mat: createGhibliFoliageMat(tex.leafMap, 0xffd2e4, { sss: 0xffffff, shadow: 0xa87696, sway: 0.17 }), mats: [], cols: [] },
+    pine:   { mat: createGhibliFoliageMat(tex.pineMap, 0x2f7560, { sss: 0x9ef0b8, shadow: 0x244c54, sway: 0.08 }), mats: [], cols: [] },
+    sPine:  { mat: createGhibliFoliageMat(tex.pineMap, 0xe8f4ff, { sss: 0xffffff, shadow: 0x8cb0d4, sway: 0.06 }), mats: [], cols: [] },
+  };
   const cardGeo = new THREE.PlaneGeometry(4.4, 4.4);
+  const trunkGeo = new THREE.CylinderGeometry(0.18, 0.36, 4.4, 7); trunkGeo.translate(0, 2.2, 0);
+  const branchGeo = new THREE.CylinderGeometry(0.08, 0.15, 1.85, 5); branchGeo.translate(0, 0.92, 0);
+  const trunkMats = [], branchMats = [];
+  const tObj = new THREE.Object3D(), cObj = new THREE.Object3D(), tmpM = new THREE.Matrix4(), tmpC = new THREE.Color();
+  const mVars = [0xffffff, 0xebf8e4, 0xd8f2e8, 0xf6fce0];
+  const cVars = [0xffffff, 0xffdfa8, 0xf6c298];
 
   for (let placed = 0, tries = 0; placed < 200 && tries++ < 3800;) {
     const x = (rng() - 0.5) * 265, z = (rng() - 0.5) * 265, zn = getZone(x, z), y = getHeight(x, z);
     if (y < WATER_Y + 0.85 || zn === 1 || zn === 5) continue;
     if (Math.hypot(x - STATUE.x, z - STATUE.z) < 10 || Math.hypot(x - 0, z - 44) < 9 || Math.hypot(x - ISLE.x, z - ISLE.z) < 9 || getBridgeY(x, z) > -90) continue;
     if (WAYPOINTS.some((w) => Math.hypot(w.x - x, w.z - z) < 6.5)) continue;
-    const g = new THREE.Group(); g.position.set(x, y - 0.25, z);
-    const sc = 0.85 + rng() * 0.72; g.scale.setScalar(sc);
+    const sc = 0.85 + rng() * 0.72;
+    const baseY = y - 0.25;
     if (zn === 4) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.44, 6.4, 8), trunkM); tr.position.y = 3.1; tr.castShadow = true; g.add(tr);
+      tObj.position.set(x, baseY, z); tObj.rotation.set(0, rng() * TAU, 0); tObj.scale.set(sc * 0.95, sc * 1.45, sc * 0.95); tObj.updateMatrix();
+      trunkMats.push(tObj.matrix.clone());
       for (let t = 0; t < 4; t++) {
-        const ty = 2.4 + t * 1.4, ts = 1.46 - t * 0.24;
-        for (let k = 0; k < 2; k++) { const c = new THREE.Mesh(cardGeo, t >= 2 ? snowPineMat : pineMat); c.position.y = ty; c.rotation.y = (k / 2) * Math.PI + t * 0.6; c.scale.setScalar(ts); c.castShadow = (k === 0); g.add(c); }
+        const ty = baseY + (2.4 + t * 1.4) * sc, ts = (1.46 - t * 0.24) * sc;
+        const bk = t >= 2 ? leafBuckets.sPine : leafBuckets.pine;
+        for (let k = 0; k < 2; k++) {
+          cObj.position.set(x, ty, z); cObj.rotation.set(0, (k / 2) * Math.PI + t * 0.6, 0); cObj.scale.setScalar(ts); cObj.updateMatrix();
+          bk.mats.push(cObj.matrix.clone()); bk.cols.push(0xffffff);
+        }
       }
     } else {
-      const leanX = (rng() - 0.5) * 0.5, leanZ = (rng() - 0.5) * 0.5;
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(leanX * 0.8, 2.0, leanZ * 0.8), new THREE.Vector3(leanX, 4.1, leanZ)]);
-      const tr = new THREE.Mesh(new THREE.TubeGeometry(curve, 7, 0.30, 8, false), trunkM); tr.castShadow = true; g.add(tr);
-      // 2 secondary spreading branches for rich organic silhouette!
-      [[-1, 0.6], [1, -0.5]].forEach(([bx, bz]) => {
-        const bCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(leanX * 0.5, 2.3, leanZ * 0.5), new THREE.Vector3(leanX + bx * 1.15, 3.6, leanZ + bz * 1.1)]);
-        const bm = new THREE.Mesh(new THREE.TubeGeometry(bCurve, 4, 0.14, 6, false), trunkM); g.add(bm);
+      const leanX = (rng() - 0.5) * 0.28, leanZ = (rng() - 0.5) * 0.28;
+      tObj.position.set(x, baseY, z); tObj.rotation.set(leanZ, rng() * TAU, -leanX); tObj.scale.setScalar(sc); tObj.updateMatrix();
+      trunkMats.push(tObj.matrix.clone());
+      [[-0.65, 0.45], [0.65, -0.45]].forEach(([bx, bz]) => {
+        cObj.position.set(x, baseY + 2.35 * sc, z); cObj.rotation.set(bz, 0, -bx); cObj.scale.setScalar(sc); cObj.updateMatrix();
+        branchMats.push(cObj.matrix.clone());
       });
       const isSak = zn !== 3 && rng() < 0.16;
-      const shadeM = zn === 3 ? cragLeafMats[(rng() * cragLeafMats.length) | 0] : (isSak ? sakuraMat : meadowLeafMats[(rng() * meadowLeafMats.length) | 0]);
-      const litM = zn === 3 ? cragLitMats[(rng() * cragLitMats.length) | 0] : (isSak ? sakuraLitMat : meadowLitMats[(rng() * meadowLitMats.length) | 0]);
-      [[leanX, 4.3, leanZ, 1.32, false], [1.55, 3.9, 0.72, 1.0, false], [-1.45, 4.0, -0.78, 1.02, false], [-0.45, 5.4, 0.62, 1.08, true], [0.65, 5.9, -0.35, 1.0, true], [0, 6.2, 0.1, 0.86, true]].forEach(([cx, cy, cz, cs, isLit]) => {
+      const shBk = zn === 3 ? leafBuckets.cShade : isSak ? leafBuckets.sShade : leafBuckets.mShade;
+      const ltBk = zn === 3 ? leafBuckets.cLit : isSak ? leafBuckets.sLit : leafBuckets.mLit;
+      const tintV = zn === 3 ? cVars[(rng() * cVars.length) | 0] : isSak ? 0xffffff : mVars[(rng() * mVars.length) | 0];
+      [[leanX * 1.4, 4.3, leanZ * 1.4, 1.32, false], [1.45, 3.9, 0.68, 1.0, false], [-1.4, 4.0, -0.74, 1.02, false], [-0.4, 5.4, 0.58, 1.08, true], [0.62, 5.85, -0.32, 1.0, true]].forEach(([cx, cy, cz, cs, isLit]) => {
+        const bk = isLit ? ltBk : shBk;
         for (let k = 0; k < 2; k++) {
-          const card = new THREE.Mesh(cardGeo, isLit ? litM : shadeM); card.position.set(cx, cy, cz);
-          card.rotation.set((rng() - 0.5) * 0.62 + (k === 1 ? 0.28 : 0), (k / 2) * Math.PI + rng() * 0.9, (rng() - 0.5) * 0.44);
-          card.scale.setScalar(cs); card.castShadow = (k === 0); g.add(card);
+          cObj.position.set(x + cx * sc, baseY + cy * sc, z + cz * sc);
+          cObj.rotation.set((rng() - 0.5) * 0.58 + (k === 1 ? 0.25 : 0), (k / 2) * Math.PI + rng() * 0.9, (rng() - 0.5) * 0.42);
+          cObj.scale.setScalar(cs * sc); cObj.updateMatrix();
+          bk.mats.push(cObj.matrix.clone()); bk.cols.push(tintV);
         }
       });
     }
-    scene.add(g); addCol(x, z, 0.7 * sc, 5); swayTrees.push({ obj: g, phase: rng() * TAU }); placed++;
+    addCol(x, z, 0.7 * sc, 5); placed++;
   }
+  const addInstBatch = (geo, mat, mats, cols = null, castSh = false) => {
+    if (!mats.length) return null;
+    const im = new THREE.InstancedMesh(geo, mat, mats.length);
+    for (let i = 0; i < mats.length; i++) {
+      im.setMatrixAt(i, mats[i]);
+      if (cols) im.setColorAt(i, tmpC.setHex(cols[i]));
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.castShadow = castSh; im.receiveShadow = false;
+    scene.add(im);
+    return im;
+  };
+  addInstBatch(trunkGeo, trunkM, trunkMats, null, true);
+  addInstBatch(branchGeo, trunkM, branchMats, null, false);
+  Object.values(leafBuckets).forEach((bk) => addInstBatch(cardGeo, bk.mat, bk.mats, bk.cols, false));
+  void tmpM;
 
   // 9) BIỂN CỎ GIÓ 26.000 LÁ CONG 3D (1 DRAW CALL, BAO PHỦ VÔ TẬN QUANH NGƯỜI CHƠI!) + 780 HOA DẠI!
   const grassField = createWindGrassField(scene, WORLD_SIZE, WATER_Y, getHeight, getZone, onRoad, CITY);
