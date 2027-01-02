@@ -97,10 +97,14 @@ export function createUI(api) {
     if (cmb) {
       if (G.combo >= 2 && G.comboT > 0) {
         cmb.classList.remove('hidden');
+        const [rk, rcol] = G.combo >= 30 ? ['SSS', '#ff6492'] : G.combo >= 20 ? ['SS', '#ff9642'] : G.combo >= 12 ? ['S', '#ffe066'] : G.combo >= 7 ? ['A', '#9c8cff'] : G.combo >= 4 ? ['B', '#6ee8ff'] : ['C', '#9cf5a4'];
+        const rkEl = $('#combo-rank'); if (rkEl) { rkEl.textContent = rk; rkEl.style.color = rcol; }
         cmb.querySelector('b').textContent = `×${G.combo}`;
         cmb.querySelector('span').textContent = `COMBO · +${Math.min(40, G.combo * 2)}% ST`;
       } else cmb.classList.add('hidden');
     }
+    const cnt = $('#counter-chip');
+    if (cnt) cnt.classList.toggle('hidden', !(G.counterBoostT > 0 && G.state === 'play'));
     drawMinimap(camYaw);
   }
 
@@ -134,6 +138,7 @@ export function createUI(api) {
     wld.waypoints.forEach((wp) => { const [px, py] = toPx(wp.x, wp.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = wp.unlocked ? '#62f0ff' : '#ff6b6b'; g.beginPath(); g.arc(px, py, 4.2, 0, TAU); g.fill(); });
     wld.windOrbs.forEach((o) => { if (o.taken) return; const [px, py] = toPx(o.x, o.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = '#92ffe8'; g.beginPath(); g.moveTo(px, py - 4); g.lineTo(px + 3, py); g.lineTo(px, py + 4); g.lineTo(px - 3, py); g.closePath(); g.fill(); });
     (api.getLeyLines ? api.getLeyLines() : []).forEach((l) => { if (l.done) return; const [px, py] = toPx(l.x, l.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = l.isGold ? '#ffd65c' : '#5cc8ff'; g.beginPath(); g.arc(px, py, 4.5, 0, TAU); g.fill(); });
+    (wld.seelies || []).forEach((s) => { if (s.done) return; const [px, py] = toPx(s.x, s.z); if (Math.hypot(px - w / 2, py - h / 2) > w * 0.48) return; g.fillStyle = '#6efce8'; g.beginPath(); g.arc(px, py, 3.6, 0, TAU); g.fill(); });
     const [sx, sy] = toPx(STATUE.x, STATUE.z); if (Math.hypot(sx - w / 2, sy - h / 2) < w * 0.48) { g.strokeStyle = '#62ffe0'; g.lineWidth = 2; g.beginPath(); g.arc(sx, sy, 6, 0, TAU); g.stroke(); }
     $('#mini-arrow').style.transform = `translate(-50%,-60%) rotate(${-G.p.yaw + Math.PI}rad)`;
     void camYaw;
@@ -184,10 +189,14 @@ export function createUI(api) {
       </div>`;
     }).join('');
     $panel.innerHTML = `<div class="win">${head('team', `Thiết Lập Đội Hình (${G.roster.length}/8 Nhân vật đã mở)`)}
-      <div style="font-size:12px;color:var(--gold2);margin-bottom:8px">Đội hình đang xuất trận (phím 1–4):</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px">
+        <span style="font-size:12px;color:var(--gold2)">Đội hình đang xuất trận (phím 1–4):</span>
+        ${G.roster.length < 8 && api.unlockAllTrial ? `<button class="btn-gold" id="btn-trial8" style="padding:5px 12px;font-size:11.5px">✨ Mở thử nhanh cả 8 Tướng</button>` : ''}
+      </div>
       <div class="item-grid" style="margin-bottom:14px">${curHtml}</div>
-      <div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Danh sách nhân vật sở hữu (quay Cầu Nguyện F3 để mở thêm Hải Lam 5★, Nham Quân 5★, Thảo Miên 4★, Phong Vũ 4★!):</div>
+      <div style="font-size:12px;color:#b8e6ff;margin-bottom:8px">Danh sách nhân vật sở hữu (hoặc quay Cầu Nguyện F3 để nâng Cung Mệnh C1–C6!):</div>
       <div class="item-grid">${rosterHtml}</div></div>`;
+    const bt8 = $('#btn-trial8'); if (bt8) bt8.onclick = () => { api.unlockAllTrial(); renderPartySetup(); };
     $panel.querySelectorAll('[data-sw]').forEach((b) => (b.onclick = () => {
       const [id, sl] = b.dataset.sw.split(':'); swapPartySlot(+sl, id); renderPartySetup();
     }));
