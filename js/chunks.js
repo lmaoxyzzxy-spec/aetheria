@@ -20,6 +20,17 @@ function chunkSeed(cx, cz) {
 export function createChunkStreamer(scene, tex, world) {
   const active = new Map(); // "cx,cz" -> chunk object
   const treeCardGeo = new THREE.PlaneGeometry(4.4, 4.4);
+  const sharedTrunkGeo = new THREE.CylinderGeometry(0.18, 0.36, 4.4, 7); sharedTrunkGeo.translate(0, 2.2, 0);
+  const sharedOreGeo = new THREE.OctahedronGeometry(0.48, 0);
+  const sharedFlwGeo = new THREE.OctahedronGeometry(0.32, 0);
+  const sharedOreMat = new THREE.MeshBasicMaterial({ color: 0x6ee4ff });
+  const sharedFlwMat = new THREE.MeshBasicMaterial({ color: 0xffe066 });
+  const sharedChestBodyGeo = new THREE.BoxGeometry(1.45, 0.78, 0.96);
+  const sharedChestLidGeo = new THREE.BoxGeometry(1.5, 0.42, 1.0);
+  const sharedArchPGeo = new THREE.BoxGeometry(0.95, 5.2, 0.95);
+  const sharedArchTGeo = new THREE.BoxGeometry(6.0, 0.9, 1.25);
+  const sharedCryGeo = new THREE.OctahedronGeometry(0.65, 0);
+  const instObj = new THREE.Object3D();
   const trunkMat = new THREE.MeshStandardMaterial({
     map: tex.barkMap, normalMap: tex.barkNormal, normalScale: new THREE.Vector2(0.38, 0.38),
     roughness: 0.94, envMapIntensity: 0.06,
@@ -45,39 +56,44 @@ export function createChunkStreamer(scene, tex, world) {
   const leyLines = []; // active streamed Ley Line blossom events
   const runes = [];    // floating rotating rune crystals inside chunks
 
-  function makeOuterTree(group, x, y, z, zn, sc, rng) {
-    const tg = new THREE.Group();
-    tg.position.set(x, y - 0.25, z);
-    tg.scale.setScalar(sc);
+  const leafMatsMap = {
+    mShade: leafMeadow[0], mLit: leafMeadowLit[0],
+    aShade: leafAutumn[0], aLit: leafAutumnLit[0],
+    sShade: leafSakura, sLit: leafSakuraLit,
+    pine: pineMat, sPine: snowPineMat,
+  };
+  let frameTick = 0;
+
+  function collectOuterTree(buckets, x, y, z, zn, sc, rng) {
+    const baseY = y - 0.25;
     if (zn === 9) {
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.42, 6.2, 7), trunkMat);
-      tr.position.y = 3.0; tg.add(tr);
+      instObj.position.set(x, baseY, z); instObj.rotation.set(0, rng() * TAU, 0); instObj.scale.set(sc * 0.95, sc * 1.4, sc * 0.95); instObj.updateMatrix();
+      buckets.trunks.push(instObj.matrix.clone());
       for (let t = 0; t < 4; t++) {
-        const ty = 2.4 + t * 1.4, ts = 1.42 - t * 0.24;
+        const ty = baseY + (2.4 + t * 1.4) * sc, ts = (1.42 - t * 0.24) * sc;
+        const kArr = t >= 2 ? buckets.sPine : buckets.pine;
         for (let k = 0; k < 2; k++) {
-          const c = new THREE.Mesh(treeCardGeo, t >= 2 ? snowPineMat : pineMat);
-          c.position.y = ty; c.rotation.y = (k / 2) * Math.PI + t * 0.6; c.scale.setScalar(ts); tg.add(c);
+          instObj.position.set(x, ty, z); instObj.rotation.set(0, (k / 2) * Math.PI + t * 0.6, 0); instObj.scale.setScalar(ts); instObj.updateMatrix();
+          kArr.push(instObj.matrix.clone());
         }
       }
     } else {
-      const leanX = (rng() - 0.5) * 0.5, leanZ = (rng() - 0.5) * 0.5;
-      const tr = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.38, 4.3, 7), trunkMat);
-      tr.position.set(leanX * 0.4, 2.1, leanZ * 0.4); tr.rotation.set(leanZ * 0.14, 0, -leanX * 0.14);
-      tg.add(tr);
+      const leanX = (rng() - 0.5) * 0.28, leanZ = (rng() - 0.5) * 0.28;
+      instObj.position.set(x, baseY, z); instObj.rotation.set(leanZ, rng() * TAU, -leanX); instObj.scale.setScalar(sc); instObj.updateMatrix();
+      buckets.trunks.push(instObj.matrix.clone());
       const isSak = zn === 8 || (zn === 6 && rng() < 0.12);
-      const shadeM = zn === 7 ? leafAutumn[(rng() * leafAutumn.length) | 0] : isSak ? leafSakura : leafMeadow[(rng() * leafMeadow.length) | 0];
-      const litM = zn === 7 ? leafAutumnLit[(rng() * leafAutumnLit.length) | 0] : isSak ? leafSakuraLit : leafMeadowLit[(rng() * leafMeadowLit.length) | 0];
-      [[leanX, 4.2, leanZ, 1.28, false], [1.45, 3.85, 0.65, 0.96, false], [-1.35, 3.95, -0.7, 0.98, false], [0.25, 5.45, 0.1, 1.06, true]].forEach(([cx, cy, cz, cs, lit]) => {
+      const shArr = zn === 7 ? buckets.aShade : isSak ? buckets.sShade : buckets.mShade;
+      const ltArr = zn === 7 ? buckets.aLit : isSak ? buckets.sLit : buckets.mLit;
+      [[leanX * 1.2, 4.2, leanZ * 1.2, 1.28, false], [1.45, 3.85, 0.65, 0.96, false], [-1.35, 3.95, -0.7, 0.98, false], [0.25, 5.45, 0.1, 1.06, true]].forEach(([cx, cy, cz, cs, lit]) => {
+        const arr = lit ? ltArr : shArr;
         for (let k = 0; k < 2; k++) {
-          const card = new THREE.Mesh(treeCardGeo, lit ? litM : shadeM);
-          card.position.set(cx, cy, cz);
-          card.rotation.set((rng() - 0.5) * 0.5, (k / 2) * Math.PI + rng() * 0.8, (rng() - 0.5) * 0.35);
-          card.scale.setScalar(cs);
-          tg.add(card);
+          instObj.position.set(x + cx * sc, baseY + cy * sc, z + cz * sc);
+          instObj.rotation.set((rng() - 0.5) * 0.5, (k / 2) * Math.PI + rng() * 0.8, (rng() - 0.5) * 0.35);
+          instObj.scale.setScalar(cs * sc); instObj.updateMatrix();
+          arr.push(instObj.matrix.clone());
         }
       });
     }
-    group.add(tg);
     return { x, z, r: 0.68 * sc, h: 5.0 * sc };
   }
 
@@ -132,7 +148,8 @@ export function createChunkStreamer(scene, tex, world) {
     group.add(mesh);
     disposables.push(tGeo);
 
-    // 2) Trees (up to 7 per outer chunk for lush forests & clear vistas)
+    // 2) Trees batched into InstancedMesh per chunk (~80 meshes -> ~3 draw calls!)
+    const buckets = { trunks: [], mShade: [], mLit: [], aShade: [], aLit: [], sShade: [], sLit: [], pine: [], sPine: [] };
     const treeCount = 4 + ((rng() * 4) | 0);
     for (let i = 0; i < treeCount; i++) {
       const tx = minX + 6 + rng() * (CHUNK_SIZE - 12);
@@ -140,20 +157,29 @@ export function createChunkStreamer(scene, tex, world) {
       const ty = getHeight(tx, tz);
       if (ty < WATER_Y + 1.0) continue;
       const zn = getZone(tx, tz);
-      chunkCols.push(makeOuterTree(group, tx, ty, tz, zn, 0.85 + rng() * 0.65, rng));
+      chunkCols.push(collectOuterTree(buckets, tx, ty, tz, zn, 0.85 + rng() * 0.65, rng));
     }
+    const pushInst = (geo, mat, arr) => {
+      if (!arr.length) return;
+      const im = new THREE.InstancedMesh(geo, mat, arr.length);
+      for (let i = 0; i < arr.length; i++) im.setMatrixAt(i, arr[i]);
+      im.instanceMatrix.needsUpdate = true;
+      group.add(im);
+    };
+    pushInst(sharedTrunkGeo, trunkMat, buckets.trunks);
+    Object.keys(leafMatsMap).forEach((k) => pushInst(treeCardGeo, leafMatsMap[k], buckets[k]));
 
-    // 3) Mossy rocks & rare glowing Ancient Rune Arch landmark!
+    // 3) Mossy rocks & rare glowing Ancient Rune Arch landmark (shared geos!)
     if (rng() < 0.34) {
       const rx = centerX + (rng() - 0.5) * 20, rz = centerZ + (rng() - 0.5) * 20, ry = getHeight(rx, rz);
       if (ry > WATER_Y + 1.2) {
         const arch = new THREE.Group(); arch.position.set(rx, ry, rz); arch.rotation.y = rng() * TAU;
         [-2.2, 2.2].forEach((sx) => {
-          const p = new THREE.Mesh(new THREE.BoxGeometry(0.95, 5.2, 0.95), stoneMat);
-          p.position.set(sx, 2.5, 0); p.castShadow = true; arch.add(p);
+          const p = new THREE.Mesh(sharedArchPGeo, stoneMat);
+          p.position.set(sx, 2.5, 0); arch.add(p);
         });
-        const top = new THREE.Mesh(new THREE.BoxGeometry(6.0, 0.9, 1.25), stoneMat); top.position.y = 5.3; top.castShadow = true; arch.add(top);
-        const cry = new THREE.Mesh(new THREE.OctahedronGeometry(0.65, 0), runeGlowM); cry.position.y = 2.8; arch.add(cry);
+        const top = new THREE.Mesh(sharedArchTGeo, stoneMat); top.position.y = 5.3; arch.add(top);
+        const cry = new THREE.Mesh(sharedCryGeo, runeGlowM); cry.position.y = 2.8; arch.add(cry);
         group.add(arch);
         chunkCols.push({ x: rx, z: rz, r: 1.0, h: 6.0 });
         chunkRunes.push(cry);
@@ -161,14 +187,13 @@ export function createChunkStreamer(scene, tex, world) {
       }
     }
 
-    // 4) Gatherable crystal/flower nodes
+    // 4) Gatherable crystal/flower nodes (shared geos & mats -> zero GC!)
     for (let i = 0; i < 2; i++) {
       const gx = minX + 10 + rng() * (CHUNK_SIZE - 20), gz = minZ + 10 + rng() * (CHUNK_SIZE - 20), gy = getHeight(gx, gz);
       if (gy < WATER_Y + 0.95) continue;
       const isOre = rng() < 0.5;
-      const gGeo = new THREE.OctahedronGeometry(isOre ? 0.48 : 0.32, 0);
-      const gm = new THREE.Mesh(gGeo, new THREE.MeshBasicMaterial({ color: isOre ? 0x6ee4ff : 0xffe066 }));
-      gm.position.set(gx, gy + 0.55, gz); group.add(gm); disposables.push(gGeo);
+      const gm = new THREE.Mesh(isOre ? sharedOreGeo : sharedFlwGeo, isOre ? sharedOreMat : sharedFlwMat);
+      gm.position.set(gx, gy + 0.55, gz); group.add(gm);
       const gn = { id: isOre ? 'crystal_ore' : 'sweet_flower', x: gx, y: gy, z: gz, mesh: gm, taken: false, respawn: 0, chunkKey: key };
       world.gatherNodes.push(gn); chunkNodes.push(gn);
     }
@@ -179,9 +204,9 @@ export function createChunkStreamer(scene, tex, world) {
       const cid = `ch_${key}`;
       if (chy > WATER_Y + 1.2 && !ctx.flags?.[cid]) {
         const cg = new THREE.Group(); cg.position.set(chx, chy, chz);
-        const body = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.78, 0.96), woodM); body.position.y = 0.39; cg.add(body);
+        const body = new THREE.Mesh(sharedChestBodyGeo, woodM); body.position.y = 0.39; cg.add(body);
         const piv = new THREE.Group(); piv.position.set(0, 0.78, -0.48);
-        const lid = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.42, 1.0), chestGoldM); lid.position.set(0, 0.21, 0.48); piv.add(lid); cg.add(piv);
+        const lid = new THREE.Mesh(sharedChestLidGeo, chestGoldM); lid.position.set(0, 0.21, 0.48); piv.add(lid); cg.add(piv);
         group.add(cg);
         const ch = { x: chx, y: chy, z: chz, rar: rng() < 0.35 ? 3 : 2, campId: null, sealed: false, open: false, openAnim: 0, mesh: cg, lidPivot: piv, seal: null, flagId: cid, chunkKey: key };
         world.chests.push(ch); chunkChests.push(ch);
@@ -244,31 +269,27 @@ export function createChunkStreamer(scene, tex, world) {
       return { streamed: active.size, totalLoaded: active.size + 25, radius: 3 };
     },
     update(px, pz, t, radius, ctx) {
+      frameTick++;
       const [pcx, pcz] = worldToChunk(px, pz);
-      const want = new Set();
-      let built = 0;
-      // Build closest missing outer chunks first (max 2 per frame for buttery 60 FPS!)
-      const candidates = [];
-      for (let dz = -radius; dz <= radius; dz++) {
-        for (let dx = -radius; dx <= radius; dx++) {
-          const cx = pcx + dx, cz = pcz + dz;
-          const key = `${cx},${cz}`;
-          want.add(key);
-          if (!isCoreChunk(cx, cz) && !active.has(key)) {
-            candidates.push({ cx, cz, d2: dx * dx + dz * dz });
+      // Time-sliced chunk streaming: tối đa 1 chunk mới mỗi 2 khung hình -> KHÔNG khựng khi đi xa!
+      if (frameTick % 2 === 0) {
+        let best = null, bestD2 = Infinity;
+        for (let dz = -radius; dz <= radius; dz++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            const cx = pcx + dx, cz = pcz + dz;
+            const key = `${cx},${cz}`;
+            if (!isCoreChunk(cx, cz) && !active.has(key)) {
+              const d2 = dx * dx + dz * dz;
+              if (d2 < bestD2) { bestD2 = d2; best = { cx, cz }; }
+            }
           }
         }
-      }
-      candidates.sort((a, b) => a.d2 - b.d2);
-      for (const c of candidates) {
-        if (built >= 2) break;
-        buildChunk(c.cx, c.cz, ctx);
-        built++;
-      }
-      // Unload chunks strictly beyond radius + 1 hysteresis ring
-      for (const ch of [...active.values()]) {
-        if (Math.abs(ch.cx - pcx) > radius + 1 || Math.abs(ch.cz - pcz) > radius + 1) {
-          unloadChunk(ch, ctx);
+        if (best) buildChunk(best.cx, best.cz, ctx);
+        for (const ch of [...active.values()]) {
+          if (Math.abs(ch.cx - pcx) > radius + 1 || Math.abs(ch.cz - pcz) > radius + 1) {
+            unloadChunk(ch, ctx);
+            break;
+          }
         }
       }
       // Animate floating rune crystals & Ley Line blossoms
