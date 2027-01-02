@@ -367,15 +367,56 @@ export function createAnimeGradingPass() {
       uVignette: { value: 0.20 },
       uSunScreen: { value: new THREE.Vector2(0.5, 0.7) },
       uSunVis: { value: 0.0 },
+      uAberr: { value: 0.0 },
+      uRadial: { value: 0.0 },
+      uTint: { value: new THREE.Color(0xffffff) },
+      uTintAmt: { value: 0.0 },
+      uFlash: { value: 0.0 },
+      uFlashCol: { value: new THREE.Color(0xffffff) },
+      uDark: { value: 0.0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tDiffuse;
-      uniform float uSat, uContrast, uVignette, uSunVis;
+      uniform float uSat, uContrast, uVignette, uSunVis, uAberr, uRadial, uTintAmt, uFlash, uDark;
+      uniform vec3 uTint, uFlashCol;
       uniform vec2 uSunScreen;
       varying vec2 vUv;
       void main() {
-        vec3 col = texture2D(tDiffuse, vUv).rgb;
+        vec2 cen = vUv - 0.5;
+        vec3 col;
+        // Chromatic aberration (R/B split outward) + radial zoom blur for skill impact frames!
+        if (uAberr > 0.0004 || uRadial > 0.002) {
+          vec3 acc = vec3(0.0);
+          float wsum = 0.0;
+          for (int i = 0; i < 7; i++) {
+            float t = float(i) / 6.0;
+            float sc = 1.0 - uRadial * t;
+            vec2 uvS = 0.5 + cen * sc;
+            float ab = uAberr * length(cen) * (0.4 + t * 0.6);
+            vec3 s;
+            s.r = texture2D(tDiffuse, uvS + cen * ab).r;
+            s.g = texture2D(tDiffuse, uvS).g;
+            s.b = texture2D(tDiffuse, uvS - cen * ab).b;
+            float w = 1.0 - t * 0.55;
+            acc += s * w; wsum += w;
+          }
+          col = acc / wsum;
+        } else {
+          col = texture2D(tDiffuse, vUv).rgb;
+        }
+        // Elemental color grade wash + crisp highlight-weighted flash + spotlight burst dimming!
+        if (uTintAmt > 0.002) {
+          float l0 = dot(col, vec3(0.299, 0.587, 0.114));
+          vec3 graded = col * mix(vec3(0.66), uTint * 1.46, smoothstep(0.06, 0.85, l0));
+          col = mix(col, graded, clamp(uTintAmt, 0.0, 1.0));
+        }
+        col *= 1.0 - clamp(uDark * (0.45 + 0.85 * length(cen)), 0.0, 0.58);
+        if (uFlash > 0.002) {
+          float l1 = dot(col, vec3(0.299, 0.587, 0.114));
+          float radialFall = 1.0 - smoothstep(0.0, 0.92, length(cen)) * 0.52;
+          col += uFlashCol * uFlash * (0.16 + 0.68 * smoothstep(0.14, 0.88, l1)) * radialFall;
+        }
         // Soft dreamy golden sun glare & lens ghost when facing the sun!
         if (uSunVis > 0.01) {
           vec2 d = vUv - uSunScreen;
