@@ -50,6 +50,14 @@ button:active{transform:scale(.95)}
 #sky-tint{position:fixed;inset:0;pointer-events:none;z-index:2;background:radial-gradient(ellipse at 50% 45%,transparent 65%,rgba(20,35,62,.22) 100%)}
 #hurt{position:fixed;inset:0;pointer-events:none;z-index:3;opacity:0;background:radial-gradient(ellipse at center,transparent 46%,rgba(225,52,48,.68) 100%);transition:opacity .09s ease}
 #fps{position:fixed;left:14px;bottom:14px;z-index:9;pointer-events:none;font-size:10.5px;font-weight:700;color:#f6e09e;background:rgba(16,22,36,.76);border:1px solid var(--line);padding:3px 8px;border-radius:999px}
+#reticle{position:fixed;left:50%;top:50%;width:8px;height:8px;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;z-index:8;border:2px solid rgba(255,252,235,.92);background:rgba(120,245,220,.45);box-shadow:0 0 8px rgba(0,0,0,.65),0 0 12px rgba(120,245,220,.7)}
+#lock-hint{position:fixed;left:14px;bottom:42px;z-index:9;pointer-events:none;font-size:10.5px;font-weight:700;color:#dff8ff;background:rgba(16,24,40,.78);border:1px solid rgba(130,224,255,.45);padding:3px 10px;border-radius:999px;backdrop-filter:blur(6px)}
+#lock-hint.free{color:#ffe89c;border-color:rgba(255,214,92,.65)}
+#coord-chip{display:inline-block;width:fit-content;font-size:10px;font-weight:700;color:#bfe8ff;background:rgba(16,24,42,.56);padding:2px 8px;border-radius:6px;letter-spacing:.02em}
+#combo-chip{position:fixed;right:180px;top:40%;z-index:9;pointer-events:none;display:flex;flex-direction:column;align-items:flex-end;text-shadow:0 3px 12px rgba(0,0,0,.75);animation:comboPop .16s ease}
+#combo-chip b{font-family:var(--f-display);font-size:44px;line-height:.9;color:#ffe680}
+#combo-chip span{font-size:10.5px;font-weight:800;letter-spacing:.18em;color:#fff}
+@keyframes comboPop{from{transform:scale(1.28)}to{transform:scale(1)}}
 
 /* Floating curved Stamina Wheel */
 #stam-wheel{position:fixed;width:54px;height:54px;z-index:6;pointer-events:none;transform:translate(-50%,-50%);filter:drop-shadow(0 2px 6px rgba(0,0,0,.55))}
@@ -171,7 +179,7 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #prompt{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);display:inline-flex;align-items:center;gap:8px;padding:7px 16px;border-radius:999px;background:rgba(246,241,228,.94);color:var(--navy);border:2px solid #fff;font-size:13px;font-weight:700;box-shadow:0 6px 20px rgba(0,0,0,.35)}
 #prompt kbd{padding:1px 7px;border-radius:6px;background:var(--navy);color:var(--gold2);font-size:11px}
 
-#toasts{position:absolute;left:14px;bottom:52px;display:flex;flex-direction:column-reverse;gap:6px;max-width:340px}
+#toasts{position:absolute;left:14px;bottom:70px;display:flex;flex-direction:column-reverse;gap:6px;max-width:340px}
 .toast{padding:8px 13px;border-radius:10px;background:rgba(20,27,44,.88);border-left:4px solid var(--gold2);font-size:12px;font-weight:600;box-shadow:0 4px 14px rgba(0,0,0,.35);animation:tin .2s ease,tout .45s ease 3.3s forwards}
 .toast.good{border-left-color:#72f298}.toast.rare{border-left-color:#c68aff}.toast.gold{border-left-color:#ffd65c;color:#ffe694}
 @keyframes tin{from{transform:translateX(-20px);opacity:0}to{transform:none;opacity:1}}
