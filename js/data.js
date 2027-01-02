@@ -134,6 +134,8 @@ export const WEAPON_POOL = [
   { id: 'w_frost_bow', name: 'Cung Tuyết Ngân', type: 'bow', star: 4, atk: 48, crit: 0.11, desc: 'Mũi tên bay xa và sắc bén.' },
   { id: 'w_storm_orb', name: 'Pháp Khí Lôi Ngâm', type: 'catalyst', star: 4, atk: 49, crit: 0.1, desc: 'Tích tụ điện trường cường độ cao.' },
   { id: 'w_dendro_orb', name: 'Lục Thảo Bảo Điển', type: 'catalyst', star: 4, atk: 47, crit: 0.1, desc: 'Tăng sức mạnh phản ứng Thảo.' },
+  // 1★ Tân thủ tay trắng
+  { id: 'w_dull_1', name: 'Kiếm Cùn Tân Thủ', type: 'sword', star: 1, atk: 12, crit: 0.0, desc: 'Thanh kiếm sắt cũ kỹ duy nhất bên mình lúc khởi hành từ hai bàn tay trắng.' },
   // 3★
   { id: 'w_iron_3', name: 'Kiếm Sắt Chuẩn', type: 'sword', star: 3, atk: 24, crit: 0.02, desc: 'Bền bỉ, đáng tin cậy cho tân thủ.' },
   { id: 'w_cool_3', name: 'Lãnh Nhẫn Kiếm', type: 'sword', star: 3, atk: 26, crit: 0.04, desc: 'Tăng nhẹ ST lên địch Thủy/Băng.' },
