@@ -18,16 +18,44 @@ export const VOID = { x: 96, z: -92, r: 26, h: 11.5 };
 export const BRIDGE_A = { x: -18, z: 6 };
 export const BRIDGE_B = { x: -42, z: -10 };
 
+export function getOuterBiome(x, z) {
+  const b = fbm(x * 0.0028 + 41.2, z * 0.0028 - 17.8, 123, 3);
+  const t = fbm(x * 0.0024 - 9.4, z * 0.0024 + 31.6, 211, 2);
+  if (t > 0.72) return 9; // Glacial snow peaks
+  if (t < 0.26) return 10; // Turquoise archipelago
+  if (b > 0.66) return 7; // Golden autumn forest
+  if (b < 0.32) return 8; // Sakura valley
+  return 6; // Endless emerald meadow
+}
+
 export function getZone(x, z) {
   if (Math.hypot(x - VOID.x, z - VOID.z) < 34) return 5;
   if (Math.hypot(x - SNOW.x, z - SNOW.z) < 48) return 4;
   if (Math.hypot(x - CITY.x, z - CITY.z) < 28) return 1;
   if (Math.hypot(x - CRAG.x, z - CRAG.z) < 46) return 3;
   if (Math.hypot(x - ISLE.x, z - ISLE.z) < 28 || (z < -4 && z > -54 && x > -52 && x < 72)) return 2;
+  if (Math.max(Math.abs(x), Math.abs(z)) > 165) return getOuterBiome(x, z);
   return 0;
 }
 
+function getOuterHeight(x, z) {
+  const warpX = x + fbm(x * 0.006, z * 0.006, 81, 2) * 28;
+  const warpZ = z + fbm(x * 0.006 + 7, z * 0.006 + 3, 97, 2) * 28;
+  const b = getOuterBiome(x, z);
+  const base = fbm(warpX * 0.009, warpZ * 0.009, 55, 4);
+  const ridge = Math.abs(fbm(x * 0.014, z * 0.014, 73, 3) - 0.5) * 2.0;
+  if (b === 10) return -3.2 + base * 8.6; // Turquoise archipelago islands
+  if (b === 9) return 3.2 + base * 22.0 + ridge * 9.0; // Dramatic snow peaks
+  if (b === 7) return 1.8 + Math.floor(base * 4.0) * 1.8 + fbm(x * 0.025, z * 0.025, 19, 2) * 2.8; // Terraced gold crag
+  if (b === 8) return 1.6 + base * 10.5; // Dreamy sakura hills
+  return 1.2 + base * 11.5; // Rolling emerald plains + gentle streams
+}
+
 export function getHeight(x, z) {
+  const edge = Math.max(Math.abs(x), Math.abs(z));
+  const outerW = smoothstep(126, 160, edge);
+  if (outerW >= 0.999) return getOuterHeight(x, z);
+
   let h = 2.6 + (fbm(x * 0.015 + 10, z * 0.015 + 10, 5, 4) - 0.45) * 6.5;
   const ds = Math.hypot(x - STATUE.x, z - STATUE.z);
   if (ds < 22) h = lerp(3.4, h, smoothstep(8, 22, ds));
@@ -57,14 +85,7 @@ export function getHeight(x, z) {
   const dv = Math.hypot(x - VOID.x, z - VOID.z);
   if (dv < VOID.r + 16) h = lerp(VOID.h, h, smoothstep(VOID.r - 2, VOID.r + 16, dv));
 
-  const edge = Math.max(Math.abs(x), Math.abs(z));
-  if (edge > 122) {
-    const t = clamp((edge - 122) / 34, 0, 1);
-    const southSoft = z > 75 ? 0.52 : 1.0; // softer rolling green hills behind spawn so 360° looks scenic!
-    const peaks = (0.45 + fbm(x * 0.028 + 3, z * 0.028 + 7, 99, 3) * 1.25) * southSoft;
-    h += t * t * 24 * peaks;
-  }
-  return h;
+  return outerW > 0 ? lerp(h, getOuterHeight(x, z), outerW) : h;
 }
 
 export function getBridgeY(x, z) {
@@ -78,7 +99,7 @@ export function getBridgeY(x, z) {
 }
 export function getWalkHeight(x, z) { return Math.max(getHeight(x, z), getBridgeY(x, z)); }
 
-function onRoad(x, z) {
+export function onRoad(x, z) {
   const seg = (ax, az, bx, bz, w) => {
     const vx = bx - ax, vz = bz - az, l2 = vx * vx + vz * vz;
     const t = clamp(((x - ax) * vx + (z - az) * vz) / l2, 0, 1);
@@ -127,7 +148,8 @@ export function buildOpenWorld(scene, tex) {
     colors[i * 3] = col.r; colors[i * 3 + 1] = col.g; colors[i * 3 + 2] = col.b;
   }
   tGeo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  const terrain = new THREE.Mesh(tGeo, createGenshinTerrainMat(tex));
+  const terrainMat = createGenshinTerrainMat(tex);
+  const terrain = new THREE.Mesh(tGeo, terrainMat);
   terrain.receiveShadow = true; scene.add(terrain);
 
   // 2) MẶT NƯỚC PHA LÊ + THÁC NƯỚC CHẢY TỪ NÚI TUYẾT VÀO HỒ ÁNH SAO!
@@ -416,7 +438,7 @@ export function buildOpenWorld(scene, tex) {
   scene.add(ambientPts);
 
   return {
-    terrain, water, grassInst, grassField, flowerInst, ambientPts, vRing, stCry, stHalo,
+    terrain, terrainMat, water, grassInst, grassField, flowerInst, ambientPts, vRing, stCry, stHalo,
     colliders, windmills, swayTrees, waypoints, windCurrents, windOrbs, chests,
     gatherNodes, cookingPots, campGroups, spawns, npcs, floatingPillars,
     skyIslands, waterfallMats, godRays, birds, mapCanvas, mapFog, mapRes,
