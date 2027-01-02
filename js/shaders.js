@@ -85,48 +85,58 @@ export function createGenshinTerrainMat(tex) {
   return mat;
 }
 
-/* ===== 2. DENSE 24,000-BLADE WIND-SWAYING GHIBLI GRASS SEA (1 DRAW CALL, WRAPS INFINITELY AROUND PLAYER!) ===== */
+/* ===== 2. DENSE 26,000-BLADE WIND-SWAYING GHIBLI GRASS SEA (INFINITE ROLLING HEIGHTMAP!) ===== */
 export function createWindGrassField(scene, worldSize, waterY, getHeight, getZone, onRoad, cityInfo) {
-  const res = 256;
+  const res = 128;
+  const SPAN = 128.0; // Rolling 128m×128m high-res heightmap window following player forever!
   const data = new Uint8Array(res * res * 4);
-  const half = worldSize / 2;
-  let minH = 999, maxH = -999;
   const rawH = new Float32Array(res * res);
-
-  for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
-    const x = (px / (res - 1)) * worldSize - half;
-    const z = (py / (res - 1)) * worldSize - half;
-    const h = getHeight(x, z);
-    rawH[py * res + px] = h;
-    if (h < minH) minH = h;
-    if (h > maxH) maxH = h;
-  }
-  const span = Math.max(0.001, maxH - minH);
-
-  for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
-    const x = (px / (res - 1)) * worldSize - half;
-    const z = (py / (res - 1)) * worldSize - half;
-    const h = rawH[py * res + px];
-    const zn = getZone(x, z);
-    const inCity = Math.hypot(x - cityInfo.x, z - cityInfo.z) < cityInfo.r + 3;
-    // Estimate slope to avoid awkward floating grass on vertical cliffs
-    const hx = rawH[py * res + Math.min(res - 1, px + 1)] - rawH[py * res + Math.max(0, px - 1)];
-    const hz = rawH[Math.min(res - 1, py + 1) * res + px] - rawH[Math.max(0, py - 1) * res + px];
-    const slope = Math.hypot(hx, hz) / (2 * worldSize / res);
-
-    const ok = h > waterY + 0.72 && !inCity && !onRoad(x, z) && zn !== 1 && zn !== 4 && zn !== 5 && slope < 0.78;
-    const i = (py * res + px) * 4;
-    // R = normalized terrain height, G = biome tint (0=meadow emerald, 1=crag gold), B = grass density mask, A = 255
-    data[i] = Math.floor(clamp((h - minH) / span, 0, 1) * 255);
-    data[i + 1] = zn === 3 ? 255 : (zn === 2 ? 70 : 0);
-    data[i + 2] = ok ? 255 : 0;
-    data[i + 3] = 255;
-  }
   const infoTex = new THREE.DataTexture(data, res, res, THREE.RGBAFormat);
   infoTex.minFilter = THREE.LinearFilter;
   infoTex.magFilter = THREE.LinearFilter;
   infoTex.wrapS = infoTex.wrapT = THREE.ClampToEdgeWrapping;
-  infoTex.needsUpdate = true;
+
+  let mapCX = 999999, mapCZ = 999999;
+  let curMinH = -6.0, curSpanH = 38.0;
+
+  function rebake(cx, cz) {
+    mapCX = cx; mapCZ = cz;
+    const half = SPAN * 0.5;
+    let minH = 999, maxH = -999;
+    for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
+      const x = cx - half + (px / (res - 1)) * SPAN;
+      const z = cz - half + (py / (res - 1)) * SPAN;
+      const h = getHeight(x, z);
+      rawH[py * res + px] = h;
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+    curMinH = Math.min(minH, waterY - 2.0);
+    curSpanH = Math.max(4.0, Math.max(maxH, waterY + 4.0) - curMinH);
+    const stepM = SPAN / (res - 1);
+
+    for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
+      const x = cx - half + (px / (res - 1)) * SPAN;
+      const z = cz - half + (py / (res - 1)) * SPAN;
+      const h = rawH[py * res + px];
+      const zn = getZone(x, z);
+      const inCity = Math.hypot(x - cityInfo.x, z - cityInfo.z) < cityInfo.r + 3;
+      const hx = rawH[py * res + Math.min(res - 1, px + 1)] - rawH[py * res + Math.max(0, px - 1)];
+      const hz = rawH[Math.min(res - 1, py + 1) * res + px] - rawH[Math.max(0, py - 1) * res + px];
+      const slope = Math.hypot(hx, hz) / (2 * stepM);
+      const ok = h > waterY + 0.72 && !inCity && !onRoad(x, z) && zn !== 1 && zn !== 4 && zn !== 5 && zn !== 9 && slope < 0.78;
+      const i = (py * res + px) * 4;
+      // R = normalized height, G = biome tint (0=emerald, 128=sakura soft, 255=autumn gold), B = grass mask, A = depth for water
+      data[i] = Math.floor(clamp((h - curMinH) / curSpanH, 0, 1) * 255);
+      data[i + 1] = (zn === 3 || zn === 7) ? 255 : (zn === 8 ? 140 : (zn === 2 || zn === 10 ? 60 : 0));
+      data[i + 2] = ok ? 255 : 0;
+      data[i + 3] = Math.floor(clamp((waterY - h) / 4.4, 0, 1) * 255);
+    }
+    infoTex.needsUpdate = true;
+    mat.uniforms.uMapCenter.value.set(mapCX, mapCZ);
+    mat.uniforms.uMinH.value = curMinH;
+    mat.uniforms.uSpanH.value = curSpanH;
+  }
 
   // Build 1 lush 3-segment curved tapering grass blade (7 verts, 5 tris)
   const baseGeo = new THREE.BufferGeometry();
@@ -142,8 +152,8 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
   baseGeo.setAttribute('aBladeH', new THREE.BufferAttribute(vH, 1));
   baseGeo.setIndex(idx);
 
-  const COUNT = 26000;
-  const PATCH = 78.0;
+  const COUNT = 28000;
+  const PATCH = 80.0;
   const geo = new THREE.InstancedBufferGeometry();
   geo.index = baseGeo.index;
   geo.attributes.position = baseGeo.attributes.position;
@@ -151,7 +161,7 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
   geo.instanceCount = COUNT;
 
   const offXZ = new Float32Array(COUNT * 2);
-  const randAttr = new Float32Array(COUNT * 3); // yaw, heightScale, phase
+  const randAttr = new Float32Array(COUNT * 3);
   for (let i = 0; i < COUNT; i++) {
     offXZ[i * 2] = Math.random() * PATCH;
     offXZ[i * 2 + 1] = Math.random() * PATCH;
@@ -170,20 +180,22 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
       uSunCol: SHARED_UNI.uSunCol,
       uPlayerPos: SHARED_UNI.uPlayerPos,
       uInfoTex: { value: infoTex },
-      uWorldSize: { value: worldSize },
-      uMinH: { value: minH },
-      uSpanH: { value: span },
+      uMapCenter: { value: new THREE.Vector2(0, 44) },
+      uMapSpan: { value: SPAN },
+      uMinH: { value: curMinH },
+      uSpanH: { value: curSpanH },
       uPatch: { value: PATCH },
       uCloudScale: SHARED_UNI.uCloudScale,
       uCloudSpeed: SHARED_UNI.uCloudSpeed,
       uFogCol: { value: new THREE.Color(0xc4e7ff) },
-      uFogD: { value: 0.0026 },
+      uFogD: { value: 0.0024 },
     },
     vertexShader: `
       attribute float aBladeH;
       attribute vec2 aOff;
       attribute vec3 aRand;
-      uniform float uTime, uWorldSize, uMinH, uSpanH, uPatch, uCloudScale;
+      uniform float uTime, uMapSpan, uMinH, uSpanH, uPatch, uCloudScale;
+      uniform vec2 uMapCenter;
       uniform vec3 uPlayerPos;
       uniform vec2 uCloudSpeed;
       uniform sampler2D uInfoTex;
@@ -194,11 +206,9 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
       float gNoise(vec2 p){ vec2 i=floor(p), f=fract(p); vec2 u=f*f*(3.0-2.0*f); return mix(mix(gHash(i),gHash(i+vec2(1,0)),u.x), mix(gHash(i+vec2(0,1)),gHash(i+vec2(1,1)),u.x), u.y); }
 
       void main() {
-        // Infinite torus-wrapping carpet centered right on the player!
         vec2 halfP = vec2(uPatch * 0.5);
         vec2 wpXZ = mod(aOff - uPlayerPos.xz + halfP, uPatch) - halfP + uPlayerPos.xz;
-        // Deterministic pseudo-random jitter from wrapped grid cell so blades don't visibly teleport
-        vec2 mapUv = (wpXZ + uWorldSize * 0.5) / uWorldSize;
+        vec2 mapUv = (wpXZ - uMapCenter + uMapSpan * 0.5) / uMapSpan;
         vec4 info = texture2D(uInfoTex, clamp(mapUv, 0.0, 1.0));
         float distP = length(wpXZ - uPlayerPos.xz);
         float edgeFade = 1.0 - smoothstep(uPatch * 0.34, uPatch * 0.49, distP);
@@ -210,27 +220,20 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
         float c = cos(yaw), s = sin(yaw);
         vec3 lp = vec3(position.x * c - position.z * s, position.y * hScale, position.x * s + position.z * c);
 
-        // Sweeping Ghibli wind gust waves across the valley!
         float gust = sin(wpXZ.x * 0.11 + wpXZ.y * 0.08 + uTime * 2.1 + aRand.z * 0.02) * 0.5 + 0.5;
         float flutter = sin(uTime * 3.8 + aRand.z + wpXZ.x * 0.9) * 0.12;
         float bend = (gust * 0.42 + 0.10 + flutter) * (aBladeH * aBladeH) * mask;
-        lp.x += bend * 0.85;
-        lp.z += bend * 0.55;
-        lp.y -= bend * 0.22;
+        lp.x += bend * 0.85; lp.z += bend * 0.55; lp.y -= bend * 0.22;
 
-        // Interactive push-away when player walks through the grass!
         vec2 toP = wpXZ - uPlayerPos.xz;
         float pd = length(toP);
         if (pd < 1.85 && pd > 0.001 && mask > 0.01) {
           float push = (1.0 - smoothstep(0.0, 1.85, pd)) * aBladeH * 0.72;
-          lp.xz += (toP / pd) * push;
-          lp.y -= push * 0.32;
+          lp.xz += (toP / pd) * push; lp.y -= push * 0.32;
         }
 
         vec3 wp = vec3(wpXZ.x, wy, wpXZ.y) + lp;
-        vWP = wp;
-        vH = aBladeH;
-        vBiome = info.g;
+        vWP = wp; vH = aBladeH; vBiome = info.g;
         vTint = gNoise(wpXZ * 0.045);
         vCloud = smoothstep(0.42, 0.66, gNoise(wpXZ * uCloudScale + uCloudSpeed * uTime));
         vDist = length(wp - cameraPosition);
@@ -244,34 +247,24 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
       varying vec3 vWP;
 
       void main() {
-        // Velvety emerald-teal shadow roots -> vibrant spring meadow mid -> lush lime sunlit tips!
-        vec3 mRoot = vec3(0.06, 0.24, 0.11);
-        vec3 mMid  = vec3(0.16, 0.50, 0.16);
-        vec3 mTip  = vec3(0.52, 0.78, 0.23);
+        vec3 mRoot = vec3(0.06, 0.24, 0.11), mMid = vec3(0.16, 0.50, 0.16), mTip = vec3(0.52, 0.78, 0.23);
+        vec3 cRoot = vec3(0.36, 0.22, 0.08), cMid = vec3(0.72, 0.50, 0.15), cTip = vec3(0.96, 0.80, 0.30);
+        vec3 sRoot = vec3(0.12, 0.26, 0.18), sMid = vec3(0.26, 0.54, 0.32), sTip = vec3(0.72, 0.84, 0.68);
 
-        vec3 cRoot = vec3(0.36, 0.22, 0.08);
-        vec3 cMid  = vec3(0.72, 0.50, 0.15);
-        vec3 cTip  = vec3(0.96, 0.80, 0.30);
-
-        vec3 gCol = mix(mRoot, mMid, smoothstep(0.0, 0.52, vH));
-        gCol = mix(gCol, mTip, smoothstep(0.45, 1.0, vH));
-        // Sunlit warm golden clearings patch variation
+        vec3 gCol = mix(mix(mRoot, mMid, smoothstep(0.0, 0.52, vH)), mTip, smoothstep(0.45, 1.0, vH));
         gCol = mix(gCol, gCol * vec3(1.14, 1.08, 0.74), vTint * 0.42);
+        vec3 aCol = mix(mix(cRoot, cMid, smoothstep(0.0, 0.52, vH)), cTip, smoothstep(0.45, 1.0, vH));
+        vec3 kCol = mix(mix(sRoot, sMid, smoothstep(0.0, 0.52, vH)), sTip, smoothstep(0.45, 1.0, vH));
 
-        vec3 aCol = mix(cRoot, cMid, smoothstep(0.0, 0.52, vH));
-        aCol = mix(aCol, cTip, smoothstep(0.45, 1.0, vH));
+        vec3 col = gCol;
+        if (vBiome > 0.75) col = mix(gCol, aCol, smoothstep(0.75, 0.98, vBiome));
+        else if (vBiome > 0.40) col = mix(gCol, kCol, smoothstep(0.40, 0.62, vBiome));
 
-        vec3 col = mix(gCol, aCol, smoothstep(0.2, 0.9, vBiome));
-
-        // Subtle subsurface sunlit rim shimmer looking toward the sun!
         vec3 V = normalize(cameraPosition - vWP);
         float sss = pow(max(dot(V, -normalize(uSunDir)), 0.0), 3.0) * vH;
         col += uSunCol * sss * 0.18;
-
-        // Match terrain rolling cloud shadows seamlessly!
         col *= mix(vec3(1.0), vec3(0.68, 0.78, 0.96), vCloud * 0.52);
 
-        // Distance aerial fog
         float fogF = 1.0 - exp(-pow(vDist * uFogD, 2.0));
         col = mix(col, uFogCol, clamp(fogF, 0.0, 1.0));
         gl_FragColor = vec4(col, 1.0);
@@ -280,12 +273,21 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
   });
 
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.frustumCulled = false; // Wrapping grass follows camera infinitely!
+  mesh.frustumCulled = false;
   mesh.receiveShadow = false;
   scene.add(mesh);
+  rebake(0, 44);
+  void worldSize;
 
   return {
     mesh,
+    infoTex,
+    update(px, pz) {
+      if (Math.hypot(px - mapCX, pz - mapCZ) > 14) {
+        rebake(Math.round(px / 12) * 12, Math.round(pz / 12) * 12);
+      }
+    },
+    getCenter() { return { x: mapCX, z: mapCZ, span: SPAN }; },
     setFog(col, density) { mat.uniforms.uFogCol.value.copy(col); mat.uniforms.uFogD.value = density; },
     setVisible(v) { mesh.visible = v; },
   };
@@ -355,7 +357,7 @@ export function createGhibliFoliageMat(texMap, tintHex, opts = {}) {
   return m;
 }
 
-/* ===== 4. POST-PROCESSING COLOR GRADING PASS (Anime Vibrance + Warm/Cool Split-Tone + Sun Sheen!) ===== */
+/* ===== 4. POST-PROCESSING COLOR GRADING + SUN LENS FLARE PASS ===== */
 export function createAnimeGradingPass() {
   return new ShaderPass({
     uniforms: {
@@ -363,14 +365,27 @@ export function createAnimeGradingPass() {
       uSat: { value: 1.18 },
       uContrast: { value: 1.06 },
       uVignette: { value: 0.20 },
+      uSunScreen: { value: new THREE.Vector2(0.5, 0.7) },
+      uSunVis: { value: 0.0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tDiffuse;
-      uniform float uSat, uContrast, uVignette;
+      uniform float uSat, uContrast, uVignette, uSunVis;
+      uniform vec2 uSunScreen;
       varying vec2 vUv;
       void main() {
         vec3 col = texture2D(tDiffuse, vUv).rgb;
+        // Soft dreamy golden sun glare & lens ghost when facing the sun!
+        if (uSunVis > 0.01) {
+          vec2 d = vUv - uSunScreen;
+          float r = length(d * vec2(1.4, 1.0));
+          float halo = exp(-r * 3.8) * 0.26 + exp(-r * 1.4) * 0.08;
+          vec2 g1 = vUv - (vec2(1.0) - uSunScreen);
+          vec2 g2 = vUv - mix(uSunScreen, vec2(0.5), 1.35);
+          float ghosts = exp(-length(g1) * 14.0) * 0.08 + exp(-length(g2) * 20.0) * 0.06;
+          col += vec3(1.0, 0.90, 0.68) * (halo + ghosts) * uSunVis;
+        }
         // Smooth filmic contrast boost without crushing HDR sun highlights
         vec3 base = max(col, vec3(0.0));
         col = mix(base, pow(base + 0.0001, vec3(uContrast)), 0.85);
