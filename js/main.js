@@ -36,7 +36,7 @@ import { STORY_ACTS, SIDE_STORIES, defaultStoryState, getActiveStoryAct } from '
 const getHeroDef = (id) => HERO_DEFS.find((d) => d.id === id) || HERO_DEFS[0];
 
 const G = {
-  state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', showFps: false,
+  state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', drs: true, bloomOn: true, showFps: false,
   ar: 1, arXp: 0, primo: 0, mora: 0, orbsTaken: 0,
   wish: defaultWishState(),
   maxStam: 100, stam: 100, atkBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
@@ -53,6 +53,9 @@ const G = {
 
 let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer, coop;
 let footDustT = 0, activeLey = null, storyPlaying = false, autoSaveT = 0, pendingInviteRow = null;
+let partPool = null, partSlots = [], partCursor = 0, perfFrame = 0, hudAccum = 0, drsScale = 1.0, drsAccumT = 0, drsFrames = 0, lastSceneDC = 0;
+const partDummy = new THREE.Object3D(), partColor = new THREE.Color();
+const MAX_PARTS = 260;
 const sunProjVec = new THREE.Vector3();
 const heroMeshMap = new Map();
 let npcMeshes = [];
@@ -358,15 +361,38 @@ function teleportTo(wpId) {
   UI.toast(`Đã dịch chuyển tới <b>${wp.name}</b>`, 'good'); SFX.play('teleport');
 }
 
-/* ----- VFX, Hạt Năng Lượng, Hạt Thảo & Mảnh Khiên Kết Tinh ----- */
+/* ----- VFX, Pool Hạt InstancedMesh 0-GC, Hạt Năng Lượng, Hạt Thảo & Mảnh Khiên Kết Tinh ----- */
 const pGeo = new THREE.OctahedronGeometry(0.18, 0);
-function burst(x, y, z, colorHex, n = 14, spd = 5) {
-  for (let i = 0; i < n && G.parts.length < 200; i++) {
-    const m = new THREE.Mesh(pGeo, new THREE.MeshBasicMaterial({ color: colorHex, transparent: true, opacity: 1 }));
-    m.position.set(x, y, z); scene.add(m);
-    const a = rand(0, TAU), sp = rand(0.3, 1) * spd;
-    G.parts.push({ mesh: m, vx: Math.cos(a) * sp, vy: rand(1.5, spd), vz: Math.sin(a) * sp, life: rand(0.35, 0.72), max: 0.72 });
+function initParticlePool() {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  partPool = new THREE.InstancedMesh(pGeo, mat, MAX_PARTS);
+  partPool.frustumCulled = false;
+  partSlots = [];
+  partDummy.scale.setScalar(0); partDummy.updateMatrix();
+  for (let i = 0; i < MAX_PARTS; i++) {
+    partSlots.push({ active: false, x: 0, y: -999, z: 0, vx: 0, vy: 0, vz: 0, life: 0, max: 1 });
+    partPool.setMatrixAt(i, partDummy.matrix);
+    partPool.setColorAt(i, partColor.setHex(0xffffff));
   }
+  partPool.instanceMatrix.needsUpdate = true;
+  if (partPool.instanceColor) partPool.instanceColor.needsUpdate = true;
+  scene.add(partPool);
+}
+function burst(x, y, z, colorHex, n = 14, spd = 5) {
+  if (!partPool) return;
+  const count = (G.quality === 'low' || G.quality === 'smooth') ? Math.max(3, Math.ceil(n * 0.55)) : n;
+  partColor.setHex(colorHex);
+  for (let i = 0; i < count; i++) {
+    const slot = partSlots[partCursor];
+    const idx = partCursor;
+    partCursor = (partCursor + 1) % MAX_PARTS;
+    const a = rand(0, TAU), sp = rand(0.3, 1) * spd, maxL = rand(0.35, 0.72);
+    slot.active = true; slot.x = x; slot.y = y; slot.z = z;
+    slot.vx = Math.cos(a) * sp; slot.vy = rand(1.5, spd); slot.vz = Math.sin(a) * sp;
+    slot.life = maxL; slot.max = maxL;
+    partPool.setColorAt(idx, partColor);
+  }
+  if (partPool.instanceColor) partPool.instanceColor.needsUpdate = true;
 }
 function addRing(x, y, z, maxR, dur, hex) {
   const m = new THREE.Mesh(new THREE.RingGeometry(0.7, 1.0, 32), new THREE.MeshBasicMaterial({ color: hex, side: THREE.DoubleSide, transparent: true, opacity: 0.9, depthWrite: false }));
@@ -1232,14 +1258,46 @@ async function enterMyWorld() {
   }
 }
 
+function applyRenderScale() {
+  const q = G.quality;
+  const maxDpr = q === 'ultra' ? Math.min(devicePixelRatio || 1, 1.6) : q === 'high' ? Math.min(devicePixelRatio || 1, 1.15) : q === 'med' ? 1.0 : q === 'smooth' ? 0.9 : 0.8;
+  const pr = Math.max(0.55, maxDpr * (G.drs ? drsScale : 1.0));
+  renderer.setPixelRatio(pr);
+  renderer.setSize(innerWidth, innerHeight, false);
+  composer.setSize(innerWidth, innerHeight);
+  // Half-resolution Bloom Pass -> giảm 4 lần số pixel làm mờ Bloom!
+  bloomPass.setSize(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5)));
+}
+
 function applyQuality() {
   const q = G.quality;
-  renderer.setPixelRatio(q === 'ultra' ? Math.min(devicePixelRatio || 1, 2) : q === 'high' ? 1.35 : 1);
-  renderer.setSize(innerWidth, innerHeight, false);
-  composer.setSize(innerWidth, innerHeight); bloomPass.setSize(innerWidth, innerHeight);
-  renderer.shadowMap.enabled = q !== 'low';
-  bloomPass.enabled = q === 'ultra' || q === 'high';
-  world.grassInst.visible = q !== 'low'; world.flowerInst.visible = q !== 'low';
+  if (!G.drs) drsScale = 1.0;
+  applyRenderScale();
+  // Tối ưu ShadowMap theo cấu hình (không vẽ bóng ở mức Siêu Mượt / Nhẹ; 512px ở Cân bằng; 1024px sắc nét ±38m ở Cao/Siêu nét)
+  const useSh = q === 'ultra' || q === 'high' || q === 'med';
+  renderer.shadowMap.enabled = useSh;
+  if (useSh && sunLight) {
+    const shSize = q === 'med' ? 512 : 1024;
+    if (sunLight.shadow.mapSize.x !== shSize) {
+      sunLight.shadow.mapSize.set(shSize, shSize);
+      if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+    }
+    renderer.shadowMap.needsUpdate = true;
+  }
+  bloomPass.enabled = G.bloomOn && q !== 'low';
+  if (gradingPass?.uniforms?.uLowTap) {
+    gradingPass.uniforms.uLowTap.value = (q === 'smooth' || q === 'med' || q === 'low') ? 1.0 : 0.0;
+  }
+  // Điều chỉnh mật độ thảm cỏ 3D thông minh theo cấu hình (nới bản lá nhẹ ở mật độ thấp để vẫn xanh mướt!)
+  const grassCfg = {
+    ultra:  [22000, 1.00],
+    high:   [12000, 1.15],
+    med:    [6000,  1.28],
+    smooth: [3800,  1.38],
+    low:    [0,     1.00],
+  }[q] || [12000, 1.15];
+  if (world.grassField?.setDensity) world.grassField.setDensity(grassCfg[0], grassCfg[1]);
+  world.flowerInst.visible = q !== 'low' && q !== 'smooth';
 }
 function setClock(mode) { G.clockMode = mode; saveGame(); }
 
@@ -1511,8 +1569,11 @@ function triggerDash() {
 
 function updateEnemies(dt) {
   const px = G.p.x, pz = G.p.z;
-  G.enemies.forEach((e) => {
+  G.enemies.forEach((e, idx) => {
     if (e.dead) return;
+    // Distance Culling: quái xa >52m chỉ cập nhật 1/6 số khung hình -> tiết kiệm CPU!
+    const dist = Math.hypot(px - e.x, pz - e.z);
+    if (dist > 52 && ((perfFrame + idx) % 6 !== 0)) return;
     if (e.hitRecoil > 0) e.hitRecoil = Math.max(0, e.hitRecoil - dt);
     if (e.burning > 0 || e.electroCharged > 0) {
       e.dotT -= dt;
@@ -1538,7 +1599,6 @@ function updateEnemies(dt) {
     }
     if (e.defShred > 0) e.defShred -= dt;
     if (e.auraT > 0 && e.auraT < 900) { e.auraT -= dt; if (e.auraT <= 0) e.aura = null; }
-    const dist = Math.hypot(px - e.x, pz - e.z);
     e.vx *= Math.exp(-dt * 6); e.vz *= Math.exp(-dt * 6);
     if (dist < (e.type === 'boss' ? 48 : 22) && G.state === 'play') {
       e.state = 'chase'; e.cd -= dt;
@@ -1626,8 +1686,12 @@ function updateFX(dt, dtReal = dt) {
     }
     s.mesh.position.set(s.x, s.y + Math.sin(G.t * 3.2 + s.phase) * 0.32, s.z);
   });
-  // Đàn bướm phát sáng bay rập rờn trên thảo nguyên
+  // Đàn bướm phát sáng (Distance Culling: chỉ animate bướm trong bán kính 46m quanh người chơi!)
   if (world.butterflies) world.butterflies.forEach((bf) => {
+    const dxB = bf.cx - G.p.x, dzB = bf.cz - G.p.z;
+    const near = (dxB * dxB + dzB * dzB) < 2116;
+    bf.mesh.visible = near;
+    if (!near) return;
     const a = G.t * bf.spd + bf.phase;
     bf.mesh.position.set(bf.cx + Math.cos(a) * bf.r, bf.cy + Math.sin(a * 2.3) * 0.65, bf.cz + Math.sin(a) * bf.r);
     bf.mesh.rotation.y = -a;
@@ -1789,9 +1853,30 @@ function updateFX(dt, dtReal = dt) {
   G.projs.filter((x) => x.life <= 0).forEach((x) => scene.remove(x.mesh));
   G.projs = G.projs.filter((x) => x.life > 0);
 
-  G.parts.forEach((q) => { q.life -= dt; q.vy -= 11 * dt; q.mesh.position.x += q.vx * dt; q.mesh.position.y += q.vy * dt; q.mesh.position.z += q.vz * dt; q.mesh.material.opacity = clamp(q.life / q.max, 0, 1); });
-  G.parts.filter((q) => q.life <= 0).forEach((q) => { scene.remove(q.mesh); q.mesh.material.dispose(); });
-  G.parts = G.parts.filter((q) => q.life > 0);
+  // Cập nhật Pool hạt InstancedMesh (0-GC, 1 draw call duy nhất!)
+  if (partPool) {
+    let dirtyP = false;
+    for (let i = 0; i < MAX_PARTS; i++) {
+      const s = partSlots[i];
+      if (!s.active) continue;
+      dirtyP = true;
+      s.life -= dt;
+      if (s.life <= 0) {
+        s.active = false;
+        partDummy.position.set(0, -999, 0); partDummy.scale.setScalar(0); partDummy.updateMatrix();
+        partPool.setMatrixAt(i, partDummy.matrix);
+      } else {
+        s.vy -= 11 * dt; s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
+        const sc = clamp(s.life / s.max, 0, 1);
+        partDummy.position.set(s.x, s.y, s.z);
+        partDummy.rotation.set(s.life * 6, s.life * 8, 0);
+        partDummy.scale.setScalar(sc);
+        partDummy.updateMatrix();
+        partPool.setMatrixAt(i, partDummy.matrix);
+      }
+    }
+    if (dirtyP) partPool.instanceMatrix.needsUpdate = true;
+  }
   G.fx.forEach((f) => {
     f.t += dt; const u = clamp(f.t / f.dur, 0, 1);
     if (f.kind === 'slash') {
@@ -1836,17 +1921,20 @@ function updateFX(dt, dtReal = dt) {
   G.fx.filter((f) => f.t >= f.dur).forEach((f) => { scene.remove(f.mesh); f.mesh.traverse((o) => { if (o.geometry && o.geometry.dispose) o.geometry.dispose(); if (o.material && o.material.dispose) o.material.dispose(); }); });
   G.fx = G.fx.filter((f) => f.t < f.dur);
 
-  const zn = G.state === 'play' ? getZone(G.p.x, G.p.z) : 0;
-  const ap = world.ambientPts.geometry.attributes.position, ac = world.ambientPts.geometry.attributes.color;
-  for (let i = 0; i < ap.count; i++) {
-    let x = ap.getX(i) + (zn === 4 ? Math.sin(G.t + i) * 1.4 : 2.2) * dt;
-    let y = ap.getY(i) + (zn === 4 ? -2.8 : zn === 5 ? 1.8 : -0.6) * dt;
-    let z = ap.getZ(i) + Math.cos(G.t * 0.8 + i) * 0.8 * dt;
-    if (y < 0.5 || y > 26 || Math.hypot(x - G.p.x, z - G.p.z) > 72) { x = G.p.x + rand(-65, 65); z = G.p.z + rand(-65, 65); y = zn === 5 ? rand(1, 14) : rand(6, 24); }
-    ap.setXYZ(i, x, y, z);
-    if (zn === 3) ac.setXYZ(i, 1, 0.75, 0.3); else if (zn === 4) ac.setXYZ(i, 0.94, 0.98, 1); else if (zn === 5) ac.setXYZ(i, 0.82, 0.5, 1); else ac.setXYZ(i, 1, 1, 0.88);
+  if (perfFrame % 2 === 0 && world.ambientPts) {
+    const dt2 = dt * 2;
+    const zn = G.state === 'play' ? getZone(G.p.x, G.p.z) : 0;
+    const ap = world.ambientPts.geometry.attributes.position, ac = world.ambientPts.geometry.attributes.color;
+    for (let i = 0; i < ap.count; i++) {
+      let x = ap.getX(i) + (zn === 4 ? Math.sin(G.t + i) * 1.4 : 2.2) * dt2;
+      let y = ap.getY(i) + (zn === 4 ? -2.8 : zn === 5 ? 1.8 : -0.6) * dt2;
+      let z = ap.getZ(i) + Math.cos(G.t * 0.8 + i) * 0.8 * dt2;
+      if (y < 0.5 || y > 26 || Math.hypot(x - G.p.x, z - G.p.z) > 72) { x = G.p.x + rand(-65, 65); z = G.p.z + rand(-65, 65); y = zn === 5 ? rand(1, 14) : rand(6, 24); }
+      ap.setXYZ(i, x, y, z);
+      if (zn === 3) ac.setXYZ(i, 1, 0.75, 0.3); else if (zn === 4) ac.setXYZ(i, 0.94, 0.98, 1); else if (zn === 5) ac.setXYZ(i, 0.82, 0.5, 1); else ac.setXYZ(i, 1, 1, 0.88);
+    }
+    ap.needsUpdate = true; ac.needsUpdate = true;
   }
-  ap.needsUpdate = true; ac.needsUpdate = true;
 
   G.texts.forEach((tx) => { tx.life -= dt; tx.y += tx.vy * dt; const s = project(tx.x, tx.y, tx.z); if (!s || tx.life <= 0) tx.node.style.display = 'none'; else { tx.node.style.display = ''; tx.node.style.left = `${s.x}px`; tx.node.style.top = `${s.y}px`; tx.node.style.opacity = clamp(tx.life * 2, 0, 1); } });
   G.texts.filter((tx) => tx.life <= 0).forEach((tx) => tx.node.remove());
@@ -1920,22 +2008,25 @@ function updateCamera(dt) {
 
 function initThree() {
   const cv = $('#gl');
-  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
+  renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: false, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.autoUpdate = false; renderer.shadowMap.needsUpdate = true;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc2e6fc, 0.0024);
-  camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 720);
+  scene.onAfterRender = () => { lastSceneDC = renderer.info?.render?.calls ?? 0; };
+  camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 380);
   sky = createAnimeSky(); scene.add(sky);
   hemiLight = new THREE.HemisphereLight(0xc2e2ff, 0x7cb066, 1.05); scene.add(hemiLight);
   sunLight = new THREE.DirectionalLight(0xfff4d6, 1.72); sunLight.castShadow = true;
-  sunLight.shadow.mapSize.set(2048, 2048);
-  const sc = sunLight.shadow.camera; sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 2; sc.far = 160;
+  sunLight.shadow.mapSize.set(1024, 1024);
+  const sc = sunLight.shadow.camera; sc.left = -38; sc.right = 38; sc.top = 38; sc.bottom = -38; sc.near = 2; sc.far = 140;
   sunLight.shadow.bias = -0.0005; scene.add(sunLight); scene.add(sunLight.target);
   $('#load-fill').style.width = '45%'; tex = createAnimeTextures(renderer.capabilities.getMaxAnisotropy());
   setModelTextures(tex);
   envTex = bakeSkyEnv(renderer, sky); scene.environment = envTex;
   world = buildOpenWorld(scene, tex);
+  initParticlePool();
   chunkStreamer = createChunkStreamer(scene, tex, world);
   skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
   fieldLight = new THREE.PointLight(0xffffff, 0, 30); scene.add(fieldLight);
@@ -1944,12 +2035,12 @@ function initThree() {
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
   preloadCoreAvatars();
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.45, 0.96);
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(Math.max(1, Math.floor(innerWidth * 0.5)), Math.max(1, Math.floor(innerHeight * 0.5))), 0.22, 0.45, 0.96);
   composer.addPass(bloomPass);
   gradingPass = createAnimeGradingPass();
   composer.addPass(gradingPass);
   composer.addPass(new OutputPass()); applyQuality();
-  addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); composer.setSize(innerWidth, innerHeight); bloomPass.setSize(innerWidth, innerHeight); });
+  addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); applyRenderScale(); });
 }
 
 function keyId(ev) {
@@ -2085,11 +2176,26 @@ function bindEvents() {
 let last = performance.now(), fpsA = 0, fpsC = 0, fpsT = 0;
 function frame(now) {
   const raw = (now - last) / 1000, dt0 = Math.min(0.05, Math.max(0.001, raw)); last = now;
+  perfFrame++;
   let dt = dt0;
   if (G.hitStop > 0) { G.hitStop -= dt0; dt = dt0 * 0.12; }
   dt *= camTimeScale(); updateCamFx(dt0);
   G.t += dt; fpsA += raw; fpsC++; fpsT += raw;
-  if (fpsT >= 0.45 && G.showFps) { $('#fps').textContent = `${Math.round(fpsC / fpsA)} FPS`; fpsA = fpsC = fpsT = 0; }
+  // Độ phân giải động (DRS): tự hạ nhẹ khi FPS < 44 và tự khôi phục khi FPS > 56!
+  drsAccumT += raw; drsFrames++;
+  if (drsAccumT >= 1.2) {
+    const curFps = drsFrames / drsAccumT;
+    if (G.drs && G.state === 'play') {
+      if (curFps < 44 && drsScale > 0.62) { drsScale = Math.max(0.62, +(drsScale - 0.10).toFixed(2)); applyRenderScale(); }
+      else if (curFps > 56 && drsScale < 1.0) { drsScale = Math.min(1.0, +(drsScale + 0.06).toFixed(2)); applyRenderScale(); }
+    }
+    drsAccumT = 0; drsFrames = 0;
+  }
+  if (fpsT >= 0.45 && G.showFps) {
+    const dc = lastSceneDC || renderer.info?.render?.calls || 0;
+    $('#fps').textContent = `${Math.round(fpsC / fpsA)} FPS · ${dc} DC · ${Math.round(drsScale * 100)}%`;
+    fpsA = fpsC = fpsT = 0;
+  }
   if (G.state === 'play') {
     updatePlayer(dt); updateEnemies(dt);
     autoSaveT += dt0;
@@ -2097,13 +2203,21 @@ function frame(now) {
   }
   if (coop) coop.update(dt0, G.t);
   if (chunkStreamer) {
-    const rad = G.quality === 'low' ? 2 : G.quality === 'ultra' ? 4 : 3;
+    // Giảm số chunk giữ trong RAM (25 chunk mặc định -> đủ vượt tầm sương mù, mượt & ít RAM!)
+    const rad = G.quality === 'ultra' ? 3 : (G.quality === 'low' || G.quality === 'smooth') ? 1 : 2;
     chunkStreamer.update(G.p.x, G.p.z, G.t, rad, { flags: G.flags, spawnOuterEnemy: (tp, ex, ez, ck) => spawnEnemyInstance(tp, ex, ez, ck), despawnChunkEnemies });
   }
   updateSky(dt); updateFX(dt, dt0); updateCamera(dt0);
+  // Cập nhật ShadowMap ở 30Hz (mỗi 2 khung hình -> giảm 50% tải bóng GPU!)
+  if (renderer.shadowMap.enabled && (perfFrame % 2 === 0)) renderer.shadowMap.needsUpdate = true;
   applyCamPost(gradingPass, bloomPass, 0.22);
   if (bloomPass.enabled) composer.render(); else renderer.render(scene, camera);
-  if (G.state === 'play' || G.state === 'panel' || G.state === 'dialog') UI.updateHUD(camYaw);
+  // Throttle HUD xuống 20Hz để giải phóng CPU main-thread!
+  hudAccum += dt0;
+  if (hudAccum >= 0.05 && (G.state === 'play' || G.state === 'panel' || G.state === 'dialog')) {
+    hudAccum = 0;
+    UI.updateHUD(camYaw);
+  }
   requestAnimationFrame(frame);
 }
 
