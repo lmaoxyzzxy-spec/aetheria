@@ -74,13 +74,25 @@ export function createAnimeHero(heroId) {
   });
   const hairTop = new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 10, 0, TAU, 0, Math.PI * 0.62), hairM);
   hairTop.position.y = 0.04; addOutline(hairTop, 1.05); headG.add(hairTop);
-  // Tóc đặc trưng
+  // Tóc đặc trưng cho cả 8 nhân vật
   if (def.id === 'traveler') {
     const braid = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.9, 6), hairM); braid.position.set(0, -0.35, -0.28); braid.rotation.x = 0.3; headG.add(braid);
   } else if (def.id === 'diemly') {
     const pt = new THREE.Mesh(new THREE.ConeGeometry(0.18, 1.1, 7), hairM); pt.position.set(0, -0.1, -0.38); pt.rotation.x = 0.65; headG.add(pt);
   } else if (def.id === 'bangdao') {
     [-0.24, 0.24].forEach((sx) => { const bob = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.38, 4, 6), hairM); bob.position.set(sx, -0.15, -0.05); headG.add(bob); });
+  } else if (def.id === 'hailam') {
+    const flow = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.95, 0.16), hairM); flow.position.set(0, -0.35, -0.26); flow.rotation.x = 0.2; headG.add(flow);
+    const fin = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.45, 4), accM); fin.position.set(0, 0.42, 0.08); headG.add(fin);
+  } else if (def.id === 'nhamquan') {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(0.14, 1.25, 6), hairM); spike.position.set(0, -0.45, -0.28); spike.rotation.x = 0.15; headG.add(spike);
+    const crown = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.04, 6, 16), toonMat(0xffd25a)); crown.rotation.x = Math.PI / 2; crown.position.y = 0.24; headG.add(crown);
+  } else if (def.id === 'thaomien') {
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.48, 5), toonMat(0x7be856)); leaf.position.set(0.18, 0.42, 0.05); leaf.rotation.z = -0.5; headG.add(leaf);
+    [-0.26, 0.26].forEach((sx) => { const side = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.72, 6), hairM); side.position.set(sx, -0.22, -0.1); side.rotation.z = sx > 0 ? -0.28 : 0.28; headG.add(side); });
+  } else if (def.id === 'phongvu') {
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.06, 14), toonMat(0x286e54)); brim.position.y = 0.24; headG.add(brim);
+    const feather = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.55, 4), toonMat(0xffffff)); feather.position.set(0.34, 0.46, -0.05); feather.rotation.z = -0.65; headG.add(feather);
   } else {
     [-0.36, 0.36].forEach((sx) => { const tw = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.92, 6), hairM); tw.position.set(sx, -0.22, -0.12); tw.rotation.z = sx > 0 ? -0.35 : 0.35; headG.add(tw); });
   }
@@ -123,7 +135,11 @@ export function createAnimeHero(heroId) {
   glider.position.set(0, 1.52, -0.25);
   body.add(glider);
 
-  return { root, body, legL, legR, armL, armR, cape, weapon, orb, glider, vision };
+  // Lá chắn Ngọc / Kết tinh
+  const shieldDome = new THREE.Mesh(new THREE.SphereGeometry(1.38, 16, 12), new THREE.MeshBasicMaterial({ color: 0xf5c452, transparent: true, opacity: 0.24, side: THREE.DoubleSide, wireframe: true }));
+  shieldDome.position.y = 1.15; shieldDome.visible = false; root.add(shieldDome);
+
+  return { root, body, legL, legR, armL, armR, cape, weapon, orb, glider, vision, shieldDome };
 }
 
 export function animateAnimeHero(m, t, state) {
