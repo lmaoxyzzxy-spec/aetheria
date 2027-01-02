@@ -36,6 +36,8 @@ export function makeHeroWeapon(def, elHex) {
     const guard = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.56 : 0.34, 0.055, 0.075), goldM); guard.position.y = 0.10; w.add(guard);
     const blade = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.23 : 0.12, big ? 1.75 : 1.22, 0.052), bladeM); blade.position.y = big ? 0.98 : 0.72; blade.castShadow = true; w.add(blade);
     const fuller = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.06 : 0.032, big ? 1.48 : 0.98, 0.06), new THREE.MeshBasicMaterial({ color: elHex })); fuller.position.y = big ? 0.98 : 0.72; w.add(fuller);
+    const bladeAura = new THREE.Mesh(new THREE.BoxGeometry(big ? 0.34 : 0.20, big ? 1.92 : 1.38, 0.11), new THREE.MeshBasicMaterial({ color: elHex, transparent: true, opacity: 0.30, blending: THREE.AdditiveBlending, depthWrite: false })); bladeAura.position.y = big ? 1.05 : 0.78; w.add(bladeAura);
+    w.userData.bladeAura = bladeAura;
     const tip = new THREE.Mesh(new THREE.ConeGeometry(big ? 0.162 : 0.086, big ? 0.42 : 0.30, 4), bladeM); tip.position.y = big ? 2.06 : 1.48; tip.rotation.y = Math.PI / 4; tip.scale.set(1, 1, 0.42); w.add(tip);
     return w;
   } else if (def.wType === 'bow') {
