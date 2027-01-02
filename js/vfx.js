@@ -154,22 +154,25 @@ export function makeAnemoTornado(hex = 0x54e0b8) {
     m.position.y = h / 2;
     return m;
   };
-  const s1 = makeShell(4.2, 1.0, 10.5, 2.8, 0.52);
-  const s2 = makeShell(2.9, 0.65, 8.8, -3.6, 0.48);
-  const s3 = makeShell(1.8, 0.3, 7.2, 4.6, 0.42);
-  const s4 = makeShell(5.0, 1.6, 4.0, -2.0, 0.32);
+  const s1 = makeShell(4.2, 1.0, 10.5, 2.8, 0.56);
+  const s2 = makeShell(2.9, 0.65, 8.8, -3.6, 0.52);
+  const s3 = makeShell(1.8, 0.3, 7.2, 4.6, 0.44);
+  const s4 = makeShell(5.0, 1.6, 4.2, -2.0, 0.38);
+  // Subtle saturated inner-core spiral ribbon (NormalBlending so it stays vivid cyan-teal in bright daylight!)
+  const darkCoreMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(hex).multiplyScalar(0.65), transparent: true, opacity: 0.32, side: THREE.DoubleSide, depthWrite: false, wireframe: false });
+  const darkCore = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 0.55, 8.8, 18, 1, true), darkCoreMat);
+  darkCore.position.y = 4.4;
   const sigil = makeMagicCircle(4.8, hex); sigil.position.y = 0.22;
-  // Orbiting glowing wind blades inside tornado!
   const blades = new THREE.Group();
-  const blMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.78, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+  const blMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * TAU;
-    const b = new THREE.Mesh(new THREE.RingGeometry(1.6 + (i % 3) * 0.7, 2.1 + (i % 3) * 0.7, 16, 1, 0, 1.5), blMat);
-    b.position.y = 1.6 + i * 1.2; b.rotation.x = Math.PI / 2 + (i % 2 ? 0.3 : -0.3); b.rotation.z = a;
+    const b = new THREE.Mesh(new THREE.RingGeometry(1.6 + (i % 3) * 0.7, 2.15 + (i % 3) * 0.7, 16, 1, 0, 1.6), blMat);
+    b.position.y = 1.6 + i * 1.25; b.rotation.x = Math.PI / 2 + (i % 2 ? 0.3 : -0.3); b.rotation.z = a;
     blades.add(b);
   }
-  g.add(s1, s2, s3, s4, blades, sigil);
-  g.userData = { shells: [s1, s2, s3, s4], blades, sigil, setColor(cHex) { [s1, s2, s3, s4, sigil].forEach((m) => m.material.uniforms.uColor.value.setHex(cHex)); } };
+  g.add(darkCore, s1, s2, s3, s4, blades, sigil);
+  g.userData = { shells: [s1, s2, s3, s4], blades, sigil, darkCore, setColor(cHex) { [s1, s2, s3, s4, sigil].forEach((m) => m.material.uniforms.uColor.value.setHex(cHex)); darkCore.material.color.setHex(cHex).multiplyScalar(0.65); } };
   return g;
 }
 
@@ -246,23 +249,32 @@ export function makeCryoLotus() {
   return g;
 }
 
-/* ===== 8. TIA SÉT PHÂN NHÁNH 3D & DÂY SÉT NỐI MỤC TIÊU (Đậm sắc nổi rõ giữa ban ngày!) ===== */
-export function makeLightningBolt(x, y, z, height = 22, hex = 0xc48aff) {
+/* ===== 8. TIA SÉT PHÂN NHÁNH 3D SẮC NÉT (Razor-sharp Raiden white core + vivid electric violet forks!) ===== */
+export function makeLightningBolt(x, y, z, height = 24, hex = 0x9c4aff) {
   const g = new THREE.Group();
   const makeSeg = (pts, r, col, op, add = false) => {
     const curve = new THREE.CatmullRomCurve3(pts);
-    return new THREE.Mesh(new THREE.TubeGeometry(curve, 12, r, 6, false), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
+    return new THREE.Mesh(new THREE.TubeGeometry(curve, 14, r, 5, false), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: op, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false }));
   };
   const main = [];
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8, jit = (i === 0 || i === 8) ? 0 : 1.75;
+  for (let i = 0; i <= 10; i++) {
+    const t = i / 10, jit = (i === 0 || i === 10) ? 0 : 2.1;
     main.push(new THREE.Vector3(x + (Math.random() - 0.5) * jit, y + t * height, z + (Math.random() - 0.5) * jit));
   }
-  g.add(makeSeg(main, 0.28, 0xffffff, 1.0, false), makeSeg(main, 0.85, hex, 0.72, false), makeSeg(main, 1.25, hex, 0.35, true));
-  [2, 4, 6].forEach((idx) => {
+  // Crisp razor core + electric inner rim + soft glowing outer aura (zero boxy thick stripes!)
+  g.add(
+    makeSeg(main, 0.12, 0xffffff, 1.0, false),
+    makeSeg(main, 0.30, hex, 0.92, false),
+    makeSeg(main, 0.72, hex, 0.28, true),
+  );
+  // 5 sharp zig-zag branching forks cracking across the sky!
+  [2, 3, 5, 6, 8].forEach((idx) => {
     const start = main[idx];
-    const br = [start, start.clone().add(new THREE.Vector3((Math.random() - 0.5) * 5, -2.5, (Math.random() - 0.5) * 5)), start.clone().add(new THREE.Vector3((Math.random() - 0.5) * 7.5, -5.5, (Math.random() - 0.5) * 7.5))];
-    g.add(makeSeg(br, 0.16, 0xe8d0ff, 0.92, false));
+    const dirX = (Math.random() - 0.5) * 6.5, dirZ = (Math.random() - 0.5) * 6.5;
+    const mid = start.clone().add(new THREE.Vector3(dirX * 0.5 + (Math.random() - 0.5) * 1.6, -2.2, dirZ * 0.5 + (Math.random() - 0.5) * 1.6));
+    const end = start.clone().add(new THREE.Vector3(dirX, -5.0, dirZ));
+    g.add(makeSeg([start, mid, end], 0.06, 0xffffff, 0.96, false));
+    g.add(makeSeg([start, mid, end], 0.15, hex, 0.72, false));
   });
   return g;
 }
