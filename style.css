@@ -277,8 +277,9 @@ button.big:hover{transform:translateY(-2px);filter:brightness(1.06)}
 #tb-q{right:92px;bottom:92px;width:54px;height:54px;border-color:var(--gold2)}#tb-jmp{right:24px;bottom:122px;width:48px;height:48px}
 #tb-spr{right:152px;bottom:80px;width:44px;height:44px}#tb-f{right:164px;bottom:24px;width:46px;height:46px}
 
-@media(max-width:860px){
-  #mini-wrap,#mini{width:104px;height:104px;flex:0 0 104px}
+@media(max-width:960px){
+  #mini-wrap,#mini{width:96px;height:96px;flex:0 0 96px}
+  #tr-tools{max-width:210px;gap:5px}
   #tracker,.h-sub{display:none}.wmap-box,.char-grid{grid-template-columns:1fr}
   #party-bar{top:auto;bottom:140px;transform:none;gap:5px}
   .p-slot{padding:4px 6px 4px 5px}.p-av{width:34px;height:34px;font-size:12px}.p-info{min-width:48px}
