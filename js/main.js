@@ -9,6 +9,7 @@ import { ELEMENTS, HERO_DEFS, ZONES, WEAPON_POOL, ARTIFACT_SLOTS, ART_SETS, ITEM
 import { defaultWishState, grantHero } from './wish.js';
 import { SFX } from './audio.js';
 import { createAnimeTextures, createAnimeSky, bakeSkyEnv } from './toon.js';
+import { SHARED_UNI, createAnimeGradingPass } from './shaders.js';
 import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, VOID, WATER_Y } from './world.js';
 import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures } from './models.js';
 import { resolveElementalReaction } from './combat.js';
@@ -34,7 +35,7 @@ const G = {
 let renderer, scene, camera, composer, bloomPass, sky, sunLight, hemiLight, tex, world, envTex;
 const heroMeshMap = new Map();
 let npcMeshes = [];
-let camYaw = 0.0, camPitch = 0.34, camDist = 11.5, camFocus = new THREE.Vector3(0, 8, 44);
+let camYaw = 0.22, camPitch = 0.20, camDist = 9.2, camFocus = new THREE.Vector3(0, 8, 44);
 const keys = {}, mouse = { down: false, holdT: 0, charged: false, orbit: false, lastX: 0, lastY: 0 }, joy = { x: 0, y: 0 };
 let eHold = { active: false, t: 0 };
 
@@ -654,10 +655,15 @@ function updateSky(dt) {
   su.uSunCol.value.lerp(tC.setHex(sunC), dt * 2.5); su.uCloudTop.value.lerp(tC.setHex(cTop), dt * 2.5); su.uCloudBot.value.lerp(tC.setHex(cBot), dt * 2.5);
   su.uStars.value = lerp(su.uStars.value, zn === 5 ? 0.65 : night, dt * 2.5);
   su.uTime.value = G.t; wu.uTime.value = G.t;
+  SHARED_UNI.uTime.value = G.t;
+  SHARED_UNI.uSunDir.value.copy(su.uSunDir.value);
+  SHARED_UNI.uSunCol.value.copy(su.uSunCol.value);
+  SHARED_UNI.uPlayerPos.value.set(G.p.x, G.p.y, G.p.z);
   wu.uSkyCol.value.copy(su.uMid.value); wu.uSunCol.value.copy(su.uSunCol.value);
   scene.fog.color.lerp(tC.setHex(zn === 5 ? 0x422d5a : sunset > 0.2 ? 0xf2c8a2 : night > 0.3 ? 0x223458 : ZONES[zn].fogHex), dt * 2.5);
-  scene.fog.density = lerp(scene.fog.density, ZONES[zn].fogD * 0.62, dt * 2);
+  scene.fog.density = lerp(scene.fog.density, ZONES[zn].fogD * 0.56, dt * 2);
   wu.uFogCol.value.copy(scene.fog.color); wu.uFogD.value = scene.fog.density;
+  if (world.grassField) world.grassField.setFog(scene.fog.color, scene.fog.density);
   sunLight.intensity = zn === 5 ? 1.15 : lerp(1.65, 0.55, night); sunLight.color.copy(su.uSunCol.value);
   hemiLight.intensity = zn === 5 ? 0.68 : lerp(0.86, 0.48, night);
 }
@@ -844,6 +850,13 @@ function updateFX(dt) {
   world.swayTrees.forEach((tr) => (tr.obj.rotation.z = Math.sin(G.t * 1.2 + tr.phase) * 0.022));
   if (world.waterfallMats) world.waterfallMats.forEach((wm) => (wm.uniforms.uTime.value = G.t));
   if (world.skyIslands) world.skyIslands.forEach((si, i) => (si.position.y = (i === 0 ? 72 : 82) + Math.sin(G.t * 0.4 + i) * 1.6));
+  if (world.birds) world.birds.forEach((b) => {
+    const a = b.ang + G.t * b.spd;
+    const bx = b.cx + Math.cos(a) * b.r, bz = b.cz + Math.sin(a) * b.r;
+    b.mesh.position.set(bx, b.by + Math.sin(G.t * 1.6 + b.phase) * 1.1, bz);
+    b.mesh.rotation.y = -a;
+    b.mesh.scale.y = 0.7 + Math.sin(G.t * 7.5 + b.phase) * 0.65;
+  });
 
   // Hạt Năng Lượng bay về nạp Q cho nhân vật hiện tại & cả đội!
   G.energyOrbs.forEach((o) => {
@@ -992,8 +1005,8 @@ function initThree() {
   renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
   renderer.setSize(innerWidth, innerHeight, false);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.98;
-  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc6e4fa, 0.0026);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
+  scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc2e6fc, 0.0024);
   camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 520);
   sky = createAnimeSky(); scene.add(sky);
   hemiLight = new THREE.HemisphereLight(0xaed8ff, 0x6ba656, 0.86); scene.add(hemiLight);
@@ -1008,8 +1021,10 @@ function initThree() {
   world.npcs.forEach((n) => { const m = createNpcModel(n.id); m.position.set(n.x, n.y, n.z); scene.add(m); npcMeshes.push(m); });
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
-  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.16, 0.35, 1.04);
-  composer.addPass(bloomPass); composer.addPass(new OutputPass()); applyQuality();
+  bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.45, 0.96);
+  composer.addPass(bloomPass);
+  composer.addPass(createAnimeGradingPass());
+  composer.addPass(new OutputPass()); applyQuality();
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); composer.setSize(innerWidth, innerHeight); bloomPass.setSize(innerWidth, innerHeight); });
 }
 
