@@ -91,6 +91,8 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
   const SPAN = 128.0; // Rolling 128m×128m high-res heightmap window following player forever!
   const data = new Uint8Array(res * res * 4);
   const rawH = new Float32Array(res * res);
+  const pendData = new Uint8Array(res * res * 4);
+  const pendRawH = new Float32Array(res * res);
   const infoTex = new THREE.DataTexture(data, res, res, THREE.RGBAFormat);
   infoTex.minFilter = THREE.LinearFilter;
   infoTex.magFilter = THREE.LinearFilter;
@@ -98,44 +100,67 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
 
   let mapCX = 999999, mapCZ = 999999;
   let curMinH = -6.0, curSpanH = 38.0;
+  let bakeJob = null; // Progressive 16-row/frame time-sliced rebake -> ZERO walking stutter!
 
-  function rebake(cx, cz) {
-    mapCX = cx; mapCZ = cz;
-    const half = SPAN * 0.5;
-    let minH = 999, maxH = -999;
+  function finishBake(cx, cz, srcRaw, srcData, minH, maxH) {
+    const half = SPAN * 0.5, stepM = SPAN / (res - 1);
+    const nMin = Math.min(minH, waterY - 2.0);
+    const nSpan = Math.max(4.0, Math.max(maxH, waterY + 4.0) - nMin);
     for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
       const x = cx - half + (px / (res - 1)) * SPAN;
       const z = cz - half + (py / (res - 1)) * SPAN;
-      const h = getHeight(x, z);
-      rawH[py * res + px] = h;
-      if (h < minH) minH = h;
-      if (h > maxH) maxH = h;
-    }
-    curMinH = Math.min(minH, waterY - 2.0);
-    curSpanH = Math.max(4.0, Math.max(maxH, waterY + 4.0) - curMinH);
-    const stepM = SPAN / (res - 1);
-
-    for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
-      const x = cx - half + (px / (res - 1)) * SPAN;
-      const z = cz - half + (py / (res - 1)) * SPAN;
-      const h = rawH[py * res + px];
+      const h = srcRaw[py * res + px];
       const zn = getZone(x, z);
       const inCity = Math.hypot(x - cityInfo.x, z - cityInfo.z) < cityInfo.r + 3;
-      const hx = rawH[py * res + Math.min(res - 1, px + 1)] - rawH[py * res + Math.max(0, px - 1)];
-      const hz = rawH[Math.min(res - 1, py + 1) * res + px] - rawH[Math.max(0, py - 1) * res + px];
+      const hx = srcRaw[py * res + Math.min(res - 1, px + 1)] - srcRaw[py * res + Math.max(0, px - 1)];
+      const hz = srcRaw[Math.min(res - 1, py + 1) * res + px] - srcRaw[Math.max(0, py - 1) * res + px];
       const slope = Math.hypot(hx, hz) / (2 * stepM);
       const ok = h > waterY + 0.72 && !inCity && !onRoad(x, z) && zn !== 1 && zn !== 4 && zn !== 5 && zn !== 9 && slope < 0.78;
       const i = (py * res + px) * 4;
-      // R = normalized height, G = biome tint (0=emerald, 128=sakura soft, 255=autumn gold), B = grass mask, A = depth for water
-      data[i] = Math.floor(clamp((h - curMinH) / curSpanH, 0, 1) * 255);
-      data[i + 1] = (zn === 3 || zn === 7) ? 255 : (zn === 8 ? 140 : (zn === 2 || zn === 10 ? 60 : 0));
-      data[i + 2] = ok ? 255 : 0;
-      data[i + 3] = Math.floor(clamp((waterY - h) / 4.4, 0, 1) * 255);
+      srcData[i] = Math.floor(clamp((h - nMin) / nSpan, 0, 1) * 255);
+      srcData[i + 1] = (zn === 3 || zn === 7) ? 255 : (zn === 8 ? 140 : (zn === 2 || zn === 10 ? 60 : 0));
+      srcData[i + 2] = ok ? 255 : 0;
+      srcData[i + 3] = Math.floor(clamp((waterY - h) / 4.4, 0, 1) * 255);
     }
+    mapCX = cx; mapCZ = cz; curMinH = nMin; curSpanH = nSpan;
+    if (srcData !== data) data.set(srcData);
     infoTex.needsUpdate = true;
     mat.uniforms.uMapCenter.value.set(mapCX, mapCZ);
     mat.uniforms.uMinH.value = curMinH;
     mat.uniforms.uSpanH.value = curSpanH;
+  }
+
+  function rebakeSync(cx, cz) {
+    const half = SPAN * 0.5;
+    let minH = 999, maxH = -999;
+    for (let py = 0; py < res; py++) for (let px = 0; px < res; px++) {
+      const h = getHeight(cx - half + (px / (res - 1)) * SPAN, cz - half + (py / (res - 1)) * SPAN);
+      rawH[py * res + px] = h;
+      if (h < minH) minH = h;
+      if (h > maxH) maxH = h;
+    }
+    finishBake(cx, cz, rawH, data, minH, maxH);
+  }
+
+  function stepBakeJob() {
+    if (!bakeJob) return;
+    const half = SPAN * 0.5;
+    const endRow = Math.min(res, bakeJob.row + 16);
+    for (let py = bakeJob.row; py < endRow; py++) {
+      const z = bakeJob.cz - half + (py / (res - 1)) * SPAN;
+      for (let px = 0; px < res; px++) {
+        const x = bakeJob.cx - half + (px / (res - 1)) * SPAN;
+        const h = getHeight(x, z);
+        pendRawH[py * res + px] = h;
+        if (h < bakeJob.minH) bakeJob.minH = h;
+        if (h > bakeJob.maxH) bakeJob.maxH = h;
+      }
+    }
+    bakeJob.row = endRow;
+    if (bakeJob.row >= res) {
+      finishBake(bakeJob.cx, bakeJob.cz, pendRawH, pendData, bakeJob.minH, bakeJob.maxH);
+      bakeJob = null;
+    }
   }
 
   // Build 1 lush 3-segment curved tapering grass blade (7 verts, 5 tris)
@@ -185,6 +210,7 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
       uMinH: { value: curMinH },
       uSpanH: { value: curSpanH },
       uPatch: { value: PATCH },
+      uBladeW: { value: 1.0 },
       uCloudScale: SHARED_UNI.uCloudScale,
       uCloudSpeed: SHARED_UNI.uCloudSpeed,
       uFogCol: { value: new THREE.Color(0xc4e7ff) },
@@ -194,7 +220,7 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
       attribute float aBladeH;
       attribute vec2 aOff;
       attribute vec3 aRand;
-      uniform float uTime, uMapSpan, uMinH, uSpanH, uPatch, uCloudScale;
+      uniform float uTime, uMapSpan, uMinH, uSpanH, uPatch, uBladeW, uCloudScale;
       uniform vec2 uMapCenter;
       uniform vec3 uPlayerPos;
       uniform vec2 uCloudSpeed;
@@ -218,7 +244,8 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
         float yaw = aRand.x;
         float hScale = aRand.y * mask * (0.82 + 0.38 * sin(wpXZ.x * 0.14 + wpXZ.y * 0.12));
         float c = cos(yaw), s = sin(yaw);
-        vec3 lp = vec3(position.x * c - position.z * s, position.y * hScale, position.x * s + position.z * c);
+        float pxW = position.x * uBladeW;
+        vec3 lp = vec3(pxW * c - position.z * s, position.y * hScale, pxW * s + position.z * c);
 
         float gust = sin(wpXZ.x * 0.11 + wpXZ.y * 0.08 + uTime * 2.1 + aRand.z * 0.02) * 0.5 + 0.5;
         float flutter = sin(uTime * 3.8 + aRand.z + wpXZ.x * 0.9) * 0.12;
@@ -276,20 +303,27 @@ export function createWindGrassField(scene, worldSize, waterY, getHeight, getZon
   mesh.frustumCulled = false;
   mesh.receiveShadow = false;
   scene.add(mesh);
-  rebake(0, 44);
+  rebakeSync(0, 44);
   void worldSize;
 
   return {
     mesh,
     infoTex,
     update(px, pz) {
-      if (Math.hypot(px - mapCX, pz - mapCZ) > 14) {
-        rebake(Math.round(px / 12) * 12, Math.round(pz / 12) * 12);
+      if (bakeJob) stepBakeJob();
+      else if (Math.hypot(px - mapCX, pz - mapCZ) > 15) {
+        bakeJob = { cx: Math.round(px / 12) * 12, cz: Math.round(pz / 12) * 12, row: 0, minH: 999, maxH: -999 };
+        stepBakeJob();
       }
+    },
+    setDensity(count, bladeWidth = 1.0) {
+      geo.instanceCount = clamp(Math.floor(count), 0, COUNT);
+      mat.uniforms.uBladeW.value = bladeWidth;
+      mesh.visible = geo.instanceCount > 0;
     },
     getCenter() { return { x: mapCX, z: mapCZ, span: SPAN }; },
     setFog(col, density) { mat.uniforms.uFogCol.value.copy(col); mat.uniforms.uFogD.value = density; },
-    setVisible(v) { mesh.visible = v; },
+    setVisible(v) { mesh.visible = v && geo.instanceCount > 0; },
   };
 }
 
@@ -323,7 +357,11 @@ export function createGhibliFoliageMat(texMap, tintHex, opts = {}) {
         .replace(
           '#include <begin_vertex>',
           `#include <begin_vertex>
-           vec4 wTmp = modelMatrix * vec4(transformed, 1.0);
+           vec4 iPos = vec4(transformed, 1.0);
+           #ifdef USE_INSTANCING
+             iPos = instanceMatrix * iPos;
+           #endif
+           vec4 wTmp = modelMatrix * iPos;
            float breeze = sin(uTime * 1.9 + wTmp.x * 0.45 + wTmp.z * 0.35 + transformed.y * 0.8);
            transformed.x += breeze * uSway * (0.4 + uv.y * 0.6);
            transformed.z += cos(uTime * 1.4 + wTmp.z * 0.4) * uSway * 0.5;
@@ -332,7 +370,11 @@ export function createGhibliFoliageMat(texMap, tintHex, opts = {}) {
         .replace(
           '#include <worldpos_vertex>',
           `#include <worldpos_vertex>
-           vWP = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+           vec4 wpInst = vec4(transformed, 1.0);
+           #ifdef USE_INSTANCING
+             wpInst = instanceMatrix * wpInst;
+           #endif
+           vWP = (modelMatrix * wpInst).xyz;`
         );
 
     sh.fragmentShader =
@@ -374,11 +416,12 @@ export function createAnimeGradingPass() {
       uFlash: { value: 0.0 },
       uFlashCol: { value: new THREE.Color(0xffffff) },
       uDark: { value: 0.0 },
+      uLowTap: { value: 0.0 },
     },
     vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: `
       uniform sampler2D tDiffuse;
-      uniform float uSat, uContrast, uVignette, uSunVis, uAberr, uRadial, uTintAmt, uFlash, uDark;
+      uniform float uSat, uContrast, uVignette, uSunVis, uAberr, uRadial, uTintAmt, uFlash, uDark, uLowTap;
       uniform vec3 uTint, uFlashCol;
       uniform vec2 uSunScreen;
       varying vec2 vUv;
@@ -390,7 +433,8 @@ export function createAnimeGradingPass() {
           vec3 acc = vec3(0.0);
           float wsum = 0.0;
           for (int i = 0; i < 7; i++) {
-            float t = float(i) / 6.0;
+            if (uLowTap > 0.5 && i >= 5) break;
+            float t = float(i) / (uLowTap > 0.5 ? 4.0 : 6.0);
             float sc = 1.0 - uRadial * t;
             vec2 uvS = 0.5 + cen * sc;
             float ab = uAberr * length(cen) * (0.4 + t * 0.6);
