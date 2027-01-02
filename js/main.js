@@ -20,6 +20,7 @@ import {
   makeCryoLotus, makeLightningBolt, makeLightningArc, makeHydroSwordsGroup,
   makeGeoMeteor, makeGeoStele, makeDendroSanctuary, makeWindBlackhole, makeDashBurst,
   makeShockDome, makeSpikeField, makeElementColumn, makeGroundWave, makeStormCloud,
+  makeHitSpark, makeTelegraphRing, makeIceCage,
 } from './vfx.js';
 import { CAM, camKick, updateCamFx, applyCamPost, camTimeScale, skillCam } from './camfx.js';
 import { resolveElementalReaction } from './combat.js';
@@ -31,7 +32,7 @@ const G = {
   state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', showFps: false,
   ar: 1, arXp: 0, primo: 3200, mora: 4500, orbsTaken: 0,
   wish: defaultWishState(),
-  maxStam: 100, stam: 100, atkBuffT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
+  maxStam: 100, stam: 100, atkBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
   roster: [], party: [], activeIdx: 0, weapons: [], bag: { sweet_flower: 4, mint: 3, sunset_fruit: 2, roast_fowl: 2 },
   qDone: {}, flags: {}, boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
   energyOrbs: [], burstFields: [], dendroCores: [], shards: [],
@@ -322,6 +323,14 @@ function castLight(which, hex, intensity, x, y, z, dist = 26) {
   L.color.setHex(hex); L.intensity = intensity; L.distance = dist; L.position.set(x, y, z);
 }
 function after(sec, fn) { (G.delayed || (G.delayed = [])).push({ t: sec, fn }); }
+function addHitSpark(x, y, z, hex, crit = false) {
+  const sp = makeHitSpark(hex, crit); sp.position.set(x, y, z); sp.scale.setScalar(0.3); scene.add(sp);
+  G.fx.push({ mesh: sp, t: 0, dur: crit ? 0.34 : 0.24, kind: 'hitSpark' });
+}
+function addTelegraph(x, y, z, r = 2.6, dur = 0.42) {
+  const tg = makeTelegraphRing(r); tg.position.set(x, y + 0.14, z); scene.add(tg);
+  G.fx.push({ mesh: tg, t: 0, dur, kind: 'telegraph' });
+}
 
 function spawnEnergyParticles(x, y, z, elType, count = 3) {
   const hex = ELEMENTS[elType].hex;
@@ -468,11 +477,14 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z) {
   const ah = G.party[G.activeIdx];
   const inPyroField = G.burstFields.some((f) => f.kind === 'pyroField' && Math.hypot(G.p.x - f.x, G.p.z - f.z) < 9.5);
   const comboMult = 1 + Math.min(0.4, G.combo * 0.02);
-  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * (inPyroField ? 1.25 : 1) * comboMult;
+  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * (G.counterBoostT > 0 ? 1.45 : 1) * (inPyroField ? 1.25 : 1) * comboMult;
   const crit = Math.random() < ah.crit;
   let dmg = rawDmg * buff * (crit ? 1.75 : 1) * (e.defShred > 0 ? 1.4 : 1);
   G.combo++; G.comboT = 3.8;
-  if (crit) G.hitStop = Math.max(G.hitStop, 0.028);
+  e.hitRecoil = 0.22;
+  const sparkHex = elType ? ELEMENTS[elType].hex : 0xfff0b0;
+  addHitSpark(e.x + rand(-0.3, 0.3), e.y + (e.type === 'boss' ? 3.8 : 1.35), e.z + rand(-0.3, 0.3), sparkHex, crit);
+  if (crit) { G.hitStop = Math.max(G.hitStop, 0.028); skillCam('crit', ah.id, sparkHex); }
 
   if (e.shield > 0) {
     const shMult = (elType === 'pyro' && e.shieldEl === 'cryo') ? 2.6 : (elType ? 1.25 : 0.4);
@@ -513,6 +525,7 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z) {
 
   if (e.hp <= 0) {
     e.dead = true; scene.remove(e.model.root); e.hpNode?.remove();
+    if (e.iceCage) { scene.remove(e.iceCage); e.iceCage = null; }
     burst(e.x, e.y + 1.2, e.z, e.el ? ELEMENTS[e.el].hex : 0xffe082, 22, 6);
     const ed = ENEMY_DEFS[e.type]; G.mora += ed.mora; G.kills++; addArXp(ed.ar);
     spawnEnergyParticles(e.x, e.y + 0.8, e.z, e.el || 'anemo', 2);
@@ -946,6 +959,17 @@ const UI = createUI({
   },
   onPausePlay: unlockMouse,
   onResumePlay: () => { updateLockUI(); lockMouse(); },
+  unlockAllTrial: () => {
+    HERO_DEFS.forEach((d) => {
+      if (!G.roster.some((h) => h.id === d.id)) {
+        const wp = WEAPON_POOL.find((w) => w.star === 4 && w.type === d.wType) || WEAPON_POOL.find((w) => w.type === d.wType);
+        const h = { id: d.id, lvl: 1, hp: d.baseHp, maxHp: d.baseHp, atk: d.baseAtk, def: d.baseDef, crit: 0.16, energy: d.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: { ...wp }, arts: {} };
+        recalcHero(h); h.hp = h.maxHp; G.roster.push(h);
+      }
+    });
+    UI.toast('Đã mở khóa thử nghiệm <b>toàn bộ 8 Nhân Vật</b>! Chọn vào đội hình để trải nghiệm ngay!', 'gold');
+    SFX.play('wish5'); saveGame();
+  },
 });
 
 function updateSky(dt) {
@@ -1002,6 +1026,7 @@ function handleJumpOrGlide() {
 function updatePlayer(dt) {
   const p = G.p;
   if (G.atkBuffT > 0) G.atkBuffT -= dt;
+  if (G.counterBoostT > 0) G.counterBoostT -= dt;
   G.roster.forEach((h) => { if (h.eCd > 0) h.eCd -= dt; if (h.qCd > 0) h.qCd -= dt; });
   if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   if (p.atkCd > 0) p.atkCd -= dt; if (p.atkAnim > 0) p.atkAnim -= dt;
@@ -1118,7 +1143,7 @@ function updatePlayer(dt) {
   const hm = activeMesh();
   hm.root.position.set(p.x, p.y, p.z); hm.root.rotation.y = p.yaw;
   if (hm.shieldDome) { hm.shieldDome.visible = G.shieldHp > 0; hm.shieldDome.material.color.setHex(G.shieldColor); }
-  const stObj = { moving, sprinting, gliding: p.gliding, climbing: p.climbing, swimming: p.swimming, atkAnim: p.atkAnim, atkStyle: p.atkStyle, plunging: p.plunging, qPoseT: p.qPoseT, eHoldActive: eHold.active, spin: p.spin };
+  const stObj = { moving, sprinting, gliding: p.gliding, climbing: p.climbing, swimming: p.swimming, atkAnim: p.atkAnim, atkStyle: p.atkStyle, plunging: p.plunging, qPoseT: p.qPoseT, eHoldActive: eHold.active, spin: p.spin, counterBoostT: G.counterBoostT };
   if (hm.isGlb) animateRealisticHero(hm, G.t, dt, stObj);
   else animateAnimeHero(hm, G.t, stObj);
 
@@ -1156,19 +1181,58 @@ function hurtPlayer(rawDmg) {
   }
 }
 
+function triggerDash() {
+  if (G.stam < 14 || !G.p.grounded || G.p.gliding) return;
+  const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
+  // Kiểm tra Né Hoàn Hảo (Perfect Dodge) nếu đang có quái vung đòn hoặc đạn bay sát người!
+  const threatEnemy = G.enemies.some((e) => !e.dead && e.windupT > 0 && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 10.5);
+  const threatProj = G.projs.some((pr) => pr.owner !== 'p' && Math.hypot(pr.x - G.p.x, pr.z - G.p.z) < 5.0);
+  G.p.dashT = 0.26; G.p.invuln = 0.36; G.stam -= 14;
+  addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, elH);
+  burst(G.p.x, G.p.y + 0.9, G.p.z, elH, 14, 6);
+  if (threatEnemy || threatProj) {
+    G.p.invuln = 1.0; G.counterBoostT = 3.5;
+    G.stam = Math.min(G.maxStam, G.stam + 28);
+    ah.energy = Math.min(def.qCost, ah.energy + 16);
+    addDome(G.p.x, G.p.y, G.p.z, 4.6, 0x9cf8ff, 0.52);
+    addGroundWave(G.p.x, G.p.y, G.p.z, G.p.yaw, 7.0, 0x9cf8ff, TAU, 0.52);
+    castLight('strike', 0xa8f8ff, 18, G.p.x, G.p.y + 2.2, G.p.z, 30);
+    skillCam('dodge', ah.id, elH);
+    UI.showReaction('NÉ HOÀN HẢO! +45% PHẢN KÍCH', '#9cf8ff');
+    addFloat(G.p.x, G.p.y + 2.35, G.p.z, 'NÉ HOÀN HẢO!', '#9cf8ff', 'react');
+    SFX.play('dodge');
+  } else {
+    SFX.play('dash');
+  }
+}
+
 function updateEnemies(dt) {
   const px = G.p.x, pz = G.p.z;
   G.enemies.forEach((e) => {
     if (e.dead) return;
+    if (e.hitRecoil > 0) e.hitRecoil = Math.max(0, e.hitRecoil - dt);
     if (e.burning > 0 || e.electroCharged > 0) {
       e.dotT -= dt;
       if (e.dotT <= 0) {
         e.dotT = 0.8;
-        if (e.burning > 0) { e.burning -= 0.8; damageEnemy(e, 45, 'pyro', 0); }
-        if (e.electroCharged > 0) { e.electroCharged -= 0.8; damageEnemy(e, 55, 'electro', 0); }
+        if (e.burning > 0) { e.burning -= 0.8; damageEnemy(e, 45, 'pyro', 0); burst(e.x, e.y + 1.2, e.z, 0xff7020, 6, 4); }
+        if (e.electroCharged > 0) { e.electroCharged -= 0.8; damageEnemy(e, 55, 'electro', 0); burst(e.x, e.y + 1.2, e.z, 0xc48aff, 6, 4); }
       }
     }
-    if (e.frozen > 0) { e.frozen -= dt; return; }
+    // Khối pha lê băng 3D đóng cứng kẻ địch khi bị ĐÓNG BĂNG!
+    if (e.frozen > 0) {
+      e.frozen -= dt;
+      if (!e.iceCage) {
+        e.iceCage = makeIceCage(Math.max(0.95, e.r * 1.15));
+        e.iceCage.position.set(e.x, e.y, e.z);
+        scene.add(e.iceCage);
+      } else e.iceCage.position.set(e.x, e.y, e.z);
+      if (e.frozen <= 0 && e.iceCage) {
+        scene.remove(e.iceCage); e.iceCage = null;
+        burst(e.x, e.y + 1.2, e.z, 0xa8ecff, 18, 7); SFX.play('cryo');
+      }
+      return;
+    }
     if (e.defShred > 0) e.defShred -= dt;
     if (e.auraT > 0 && e.auraT < 900) { e.auraT -= dt; if (e.auraT <= 0) e.aura = null; }
     const dist = Math.hypot(px - e.x, pz - e.z);
@@ -1176,18 +1240,29 @@ function updateEnemies(dt) {
     if (dist < (e.type === 'boss' ? 48 : 22) && G.state === 'play') {
       e.state = 'chase'; e.cd -= dt;
       const dx = (px - e.x) / (dist || 1), dz = (pz - e.z) / (dist || 1);
-      if (dist > (e.ranged ? 9 : e.r + 1.5)) { const spd = e.type === 'boss' ? 5.2 : 4.2; e.x += dx * spd * dt; e.z += dz * spd * dt; }
-      e.model.root.rotation.y = Math.atan2(dx, dz);
-      if (e.cd <= 0) {
-        e.cd = e.type === 'boss' ? 2.4 : e.ranged ? 2.6 : 1.75;
-        if (e.ranged || e.type === 'boss') {
-          fireProj(e.x, e.y + 1.8, e.z, dx * 18, 0.8, dz * 18, e.atk, e.el, 'e', 2.4, 0.36);
-          if (e.type === 'boss') addRing(px, G.p.y, pz, 6.5, 0.85, 0xc278ff);
-        } else if (dist < e.r + 2.8) hurtPlayer(e.atk);
+      if (e.windupT > 0) {
+        e.windupT -= dt;
+        e.model.root.rotation.y = Math.atan2(dx, dz);
+        if (e.windupT <= 0) {
+          if (e.ranged || e.type === 'boss') {
+            fireProj(e.x, e.y + 1.8, e.z, dx * 19, 0.8, dz * 19, e.atk, e.el, 'e', 2.4, 0.36);
+            if (e.type === 'boss') addRing(px, G.p.y, pz, 6.5, 0.85, 0xc278ff);
+          } else if (dist < e.r + 3.2) hurtPlayer(e.atk);
+        }
+      } else {
+        if (dist > (e.ranged ? 9 : e.r + 1.5)) { const spd = e.type === 'boss' ? 5.2 : 4.2; e.x += dx * spd * dt; e.z += dz * spd * dt; }
+        e.model.root.rotation.y = Math.atan2(dx, dz);
+        if (e.cd <= 0 && (e.ranged || e.type === 'boss' || dist < e.r + 3.6)) {
+          e.cd = e.type === 'boss' ? 2.4 : e.ranged ? 2.6 : 1.85;
+          e.windupT = 0.42;
+          addTelegraph(e.ranged ? e.x : px, e.ranged ? e.y : G.p.y, e.ranged ? e.z : pz, e.type === 'boss' ? 5.2 : e.r + 1.9, 0.42);
+        }
       }
-    } else e.state = 'idle';
+    } else { e.state = 'idle'; e.windupT = 0; }
     e.x += e.vx * dt; e.z += e.vz * dt; e.y = getHeight(e.x, e.z);
-    e.model.root.position.set(e.x, e.y, e.z); animateEnemy(e, G.t);
+    e.model.root.position.set(e.x, e.y, e.z);
+    e.model.root.rotation.x = e.hitRecoil > 0 ? -Math.sin((e.hitRecoil / 0.22) * Math.PI) * 0.34 : (e.windupT > 0 ? -0.18 : 0);
+    animateEnemy(e, G.t);
   });
 }
 
@@ -1224,6 +1299,42 @@ function updateFX(dt, dtReal = dt) {
     b.mesh.position.set(bx, b.by + Math.sin(G.t * 1.6 + b.phase) * 1.1, bz);
     b.mesh.rotation.y = -a;
     b.mesh.scale.y = 0.7 + Math.sin(G.t * 7.5 + b.phase) * 0.65;
+  });
+  // Tiên Linh dẫn đường (Seelies): lại gần sẽ bay dẫn tới Đài Tiên Linh nhận +60 Nguyên Thạch!
+  if (world.seelies) world.seelies.forEach((s) => {
+    if (s.done) { s.flame.rotation.y += dt * 2.5; return; }
+    s.ring.rotation.x += dt * 2.4; s.ring.rotation.y += dt * 1.8;
+    const dP = Math.hypot(G.p.x - s.x, G.p.z - s.z);
+    if (!s.guiding && dP < 6.5 && G.state === 'play') {
+      s.guiding = true; SFX.play('orb');
+      UI.toast('<b>Tiên Linh</b> đang dẫn bạn về Đài Tiên Linh!', 'good');
+    }
+    if (s.guiding && dP < 14) {
+      const dx = s.gx - s.x, dy = s.gy - s.y, dz = s.gz - s.z, dG = Math.hypot(dx, dy, dz);
+      if (dG < 0.85) {
+        s.done = true; s.mesh.visible = false; s.flame.visible = true;
+        G.primo += 60; G.mora += 500; addArXp(50);
+        addColumn(s.gx, s.gy - 1.8, s.gz, 1.4, 11, s.col, 0xffffff, 1.1);
+        burst(s.gx, s.gy, s.gz, s.col, 32, 8); SFX.play('chest');
+        UI.toast('Tiên Linh đã hồi quy! Nhận <b>+60★ Nguyên Thạch & +500 Mora</b>!', 'gold'); saveGame();
+      } else {
+        const sp = 5.4 * dt; s.x += (dx / dG) * sp; s.y += (dy / dG) * sp; s.z += (dz / dG) * sp;
+      }
+    }
+    s.mesh.position.set(s.x, s.y + Math.sin(G.t * 3.2 + s.phase) * 0.32, s.z);
+  });
+  // Đàn bướm phát sáng bay rập rờn trên thảo nguyên
+  if (world.butterflies) world.butterflies.forEach((bf) => {
+    const a = G.t * bf.spd + bf.phase;
+    bf.mesh.position.set(bf.cx + Math.cos(a) * bf.r, bf.cy + Math.sin(a * 2.3) * 0.65, bf.cz + Math.sin(a) * bf.r);
+    bf.mesh.rotation.y = -a;
+    const flap = Math.sin(G.t * 15 + bf.phase) * 0.85;
+    bf.wL.rotation.y = flap; bf.wR.rotation.y = -flap;
+  });
+  // Cờ Hoàng Gia bay phấp phới trong gió trên cầu Thành Phong Lĩnh
+  if (world.banners) world.banners.forEach((bn) => {
+    bn.mesh.rotation.z = Math.sin(G.t * 3.2 + bn.phase) * 0.14;
+    bn.mesh.rotation.x = Math.cos(G.t * 2.4 + bn.phase) * 0.08;
   });
 
   // Hạt Năng Lượng bay về nạp Q cho nhân vật hiện tại & cả đội!
@@ -1404,6 +1515,13 @@ function updateFX(dt, dtReal = dt) {
       f.mesh.material.uniforms.uTime.value = G.t; f.mesh.material.uniforms.uProg.value = u;
     } else if (f.kind === 'wave') {
       f.mesh.material.uniforms.uProg.value = u; f.mesh.material.uniforms.uTime.value = G.t;
+    } else if (f.kind === 'hitSpark') {
+      const s = u < 0.25 ? 0.35 + (u / 0.25) * 1.15 : 1.5 - ((u - 0.25) / 0.75) * 0.45;
+      f.mesh.scale.setScalar(s); f.mesh.rotation.z += dt * 4.5;
+      f.mesh.traverse((o) => { if (o.material) o.material.opacity = 1 - u; });
+    } else if (f.kind === 'telegraph') {
+      if (f.mesh.userData?.fill) f.mesh.userData.fill.scale.setScalar(0.15 + u * 0.85);
+      if (f.mesh.userData?.rim) f.mesh.userData.rim.material.opacity = 0.95 * (1 - u * 0.35);
     } else if (f.kind === 'groupFade') {
       f.mesh.traverse((o) => { if (o.material) o.material.opacity = (1 - u); });
     } else if (f.kind === 'groupRing') {
@@ -1440,6 +1558,25 @@ function updateFX(dt, dtReal = dt) {
     e.hpNode.querySelector('.w-aura').textContent = e.aura ? ELEMENTS[e.aura].badge : '';
     const sh = e.hpNode.querySelector('.wsh i'); if (sh) sh.style.width = `${clamp(e.shield / e.maxShield, 0, 1) * 100}%`;
   });
+  // Tâm khóa mục tiêu 3D xoay theo kẻ địch đang khóa (Tab)
+  const lr = $('#lock-reticle');
+  if (lr) {
+    if (G.lockTarget && !G.lockTarget.dead && G.state === 'play') {
+      const lp = project(G.lockTarget.x, G.lockTarget.y + (G.lockTarget.type === 'boss' ? 3.8 : 1.35), G.lockTarget.z);
+      if (lp) { lr.classList.remove('hidden'); lr.style.left = `${lp.x}px`; lr.style.top = `${lp.y}px`; }
+      else lr.classList.add('hidden');
+    } else lr.classList.add('hidden');
+  }
+  // Vòng tụ lực tròn quanh tâm màn hình khi giữ E hoặc Trọng Kích LMB!
+  const cr = $('#charge-ring'), ca = $('#charge-arc');
+  if (cr && ca) {
+    const frac = eHold.active ? clamp(eHold.t / 0.30, 0, 1) : (mouse.down && !mouse.charged && mouse.holdT > 0.08 ? clamp((mouse.holdT - 0.08) / 0.26, 0, 1) : 0);
+    if (frac > 0.02 && G.state === 'play') {
+      cr.classList.remove('hidden');
+      ca.setAttribute('stroke-dashoffset', `${150.8 * (1 - frac)}`);
+      ca.setAttribute('stroke', ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].color);
+    } else cr.classList.add('hidden');
+  }
 }
 
 function updateCamera(dt) {
@@ -1547,7 +1684,7 @@ function bindEvents() {
     if (G.state !== 'play') return;
     if (k === 'space') handleJumpOrGlide();
     else if (k === 'tab') toggleLockTarget();
-    else if (k === 'shift' && G.stam >= 14 && G.p.grounded && !G.p.gliding) { G.p.dashT = 0.24; G.p.invuln = 0.34; G.stam -= 14; addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex); burst(G.p.x, G.p.y + 0.9, G.p.z, ELEMENTS[getHeroDef(G.party[G.activeIdx].id).el].hex, 12, 5.5); SFX.play('dash'); }
+    else if (k === 'shift') triggerDash();
     else if (k === 'e') { eHold.active = true; eHold.t = 0; }
     else if (k === 'q') useSkillQ();
     else if (k === '1' || k === '2' || k === '3' || k === '4') switchHero(+k - 1);
@@ -1600,7 +1737,7 @@ function bindEvents() {
   $('#btn-e').onclick = () => useSkillE(false);
   $('#btn-q').onclick = useSkillQ;
   $('#btn-jmp').onclick = handleJumpOrGlide;
-  $('#btn-spr').onclick = () => { if (G.stam >= 14 && G.p.grounded) { G.p.dashT = 0.24; G.p.invuln = 0.34; G.stam -= 14; SFX.play('dash'); } };
+  $('#btn-spr').onclick = triggerDash;
 
   const joyEl = $('#joy'), stick = $('#stick'); let jid = null;
   const jm = (t) => { const r = joyEl.getBoundingClientRect(); let dx = t.clientX - (r.left + r.width / 2), dy = t.clientY - (r.top + r.height / 2); const d = Math.hypot(dx, dy), m = r.width / 2; if (d > m) { dx = (dx / d) * m; dy = (dy / d) * m; } joy.x = dx / m; joy.y = dy / m; stick.style.transform = `translate(${dx}px,${dy}px)`; };
