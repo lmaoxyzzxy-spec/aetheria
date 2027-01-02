@@ -205,25 +205,57 @@ export function makePyroDomain(radius = 9.8) {
 
 export function makePyroPhoenix() {
   const g = new THREE.Group();
-  const fireM = new THREE.MeshBasicMaterial({ color: 0xff5a18, transparent: true, opacity: 0.94, side: THREE.DoubleSide, depthWrite: false });
-  const rimM = new THREE.MeshBasicMaterial({ color: 0xffdc52, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
-  const coreM = new THREE.MeshBasicMaterial({ color: 0xfff8c8 });
-  const body = new THREE.Mesh(new THREE.ConeGeometry(1.35, 5.6, 10), coreM); body.rotation.x = Math.PI / 2; g.add(body);
+  const flameMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 } },
+    vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime; varying vec2 vUv;
+      ${_noiseChunk}
+      void main() {
+        float fl = vFbm(vec2(vUv.x * 5.0 - uTime * 3.8, vUv.y * 4.0 + uTime * 2.2));
+        vec3 deep = vec3(0.92, 0.14, 0.02);
+        vec3 mid  = vec3(1.00, 0.48, 0.06);
+        vec3 gold = vec3(1.00, 0.94, 0.56);
+        float c = clamp(fl * 0.85 + (1.0 - vUv.x) * 0.35, 0.0, 1.0);
+        vec3 col = mix(deep, mix(mid, gold, smoothstep(0.45, 0.92, c)), smoothstep(0.15, 0.72, c));
+        float a = smoothstep(0.08, 0.42, fl + 0.38);
+        gl_FragColor = vec4(col * 1.25, a * 0.95);
+      }
+    `,
+  });
+  const glowM = new THREE.MeshBasicMaterial({ color: 0xffd24a, transparent: true, opacity: 0.72, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, depthWrite: false });
+  const crestM = new THREE.MeshBasicMaterial({ color: 0xfff6c2 });
+  // Sleek sculpted bird torso + soaring neck/head crest
+  const torso = new THREE.Mesh(new THREE.ConeGeometry(0.75, 4.6, 10), flameMat); torso.rotation.x = Math.PI / 2; g.add(torso);
+  const core = new THREE.Mesh(new THREE.ConeGeometry(0.42, 4.0, 8), crestM); core.rotation.x = Math.PI / 2; core.position.z = 0.25; g.add(core);
+  const crest = new THREE.Mesh(new THREE.ConeGeometry(0.26, 1.7, 5), glowM); crest.position.set(0, 0.65, 1.6); crest.rotation.x = -0.65; g.add(crest);
+  // Multi-feathered swept anime flame wings!
   const wL = new THREE.Group(), wR = new THREE.Group();
   [-1, 1].forEach((s) => {
-    const ws = new THREE.Shape();
-    ws.moveTo(0, 0.5); ws.quadraticCurveTo(s * 3.2, 2.5, s * 6.4, 0.7);
-    ws.quadraticCurveTo(s * 4.4, -0.7, s * 5.0, -1.9);
-    ws.quadraticCurveTo(s * 2.5, -0.9, 0, -2.0);
-    const wing = new THREE.Mesh(new THREE.ShapeGeometry(ws), fireM);
-    const wGlow = new THREE.Mesh(new THREE.ShapeGeometry(ws), rimM); wGlow.scale.setScalar(1.08);
-    wing.rotation.x = -Math.PI / 2; wGlow.rotation.x = -Math.PI / 2;
-    (s < 0 ? wL : wR).add(wing, wGlow);
+    const wg = s < 0 ? wL : wR;
+    for (let f = 0; f < 5; f++) {
+      const len = 6.2 - f * 0.75, wid = 0.95 - f * 0.1;
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0); sh.quadraticCurveTo(s * len * 0.55, wid * 0.8, s * len, -f * 0.25);
+      sh.quadraticCurveTo(s * len * 0.48, -wid * 0.45, 0, -wid * 0.5);
+      const plume = new THREE.Mesh(new THREE.ShapeGeometry(sh), f % 2 === 0 ? flameMat : glowM);
+      plume.rotation.x = -Math.PI / 2 + 0.14;
+      plume.rotation.z = s * (-0.08 - f * 0.16);
+      plume.position.set(0, 0.15 - f * 0.04, 0.8 - f * 0.42);
+      wg.add(plume);
+    }
   });
-  const tail = new THREE.Mesh(new THREE.ConeGeometry(1.6, 6.2, 8, 1, true), fireM);
-  tail.rotation.x = -Math.PI / 2; tail.position.z = -4.2;
-  g.add(wL, wR, tail);
-  g.userData = { wL, wR };
+  // 3 flowing blazing tail streamers
+  for (let i = -1; i <= 1; i++) {
+    const ts = new THREE.Shape();
+    ts.moveTo(-0.35, 0); ts.quadraticCurveTo(i * 0.6, -2.8, i * 1.1, -6.4); ts.quadraticCurveTo(i * 0.2, -3.2, 0.35, 0);
+    const tail = new THREE.Mesh(new THREE.ShapeGeometry(ts), i === 0 ? flameMat : glowM);
+    tail.rotation.x = -Math.PI / 2; tail.position.set(i * 0.32, 0.1, -1.6);
+    g.add(tail);
+  }
+  g.add(wL, wR);
+  g.userData = { wL, wR, flameMat };
   return g;
 }
 
@@ -368,4 +400,164 @@ export function makeDashBurst(x, y, z, yaw, hex) {
   r2.position.z = -0.35;
   g.add(ring, r2);
   return g;
+}
+
+/* ================================================================
+   ĐỢT MỞ RỘNG VFX SKILL: vòm xung kích, cọc mọc từ đất (băng/đá/dây leo/lửa),
+   cột nguyên tố (lửa/nước/gió), sóng quét mặt đất & mây bão sét!
+   ================================================================ */
+
+/* Vòm xung kích Fresnel nở ra (mọi chiêu Nộ đều có!) */
+export function makeShockDome(radius, hex) {
+  const geo = new THREE.SphereGeometry(radius, 36, 22, 0, TAU, 0, Math.PI * 0.5);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(hex) }, uProg: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: `varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); vP = position; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uProg, uTime; varying vec3 vN; varying vec3 vV; varying vec3 vP;
+      ${_noiseChunk}
+      void main() {
+        float fres = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.2);
+        float n = vFbm(vP.xz * 0.45 + vP.y * 0.6 - uTime * 1.6);
+        float band = smoothstep(0.35, 0.82, n);
+        float a = (fres * 1.2 + band * 0.24) * (1.0 - uProg);
+        vec3 col = mix(uColor * 1.4, vec3(1.0), fres * 0.6);
+        gl_FragColor = vec4(col * 1.3, clamp(a, 0.0, 1.0));
+      }
+    `,
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+/* Cọc/tinh thể/dây leo/lửa mọc vọt từ đất theo hàng hoặc vòng tròn */
+export function makeSpikeField(x, y, z, yaw, hex, opts = {}) {
+  const { style = 'ice', layout = 'line', len = 8, radius = 4, count = 6 } = opts;
+  const cfg = {
+    ice:  { col: hex, core: 0xffffff, h: [3.4, 6.0], r: [0.5, 0.95], sides: 5, op: 0.94, add: false },
+    geo:  { col: 0xd9a441, core: 0xfff0b0, h: [3.0, 5.4], r: [0.75, 1.15], sides: 4, op: 0.96, add: false },
+    vine: { col: 0x57c23a, core: 0xd8ffaa, h: [2.6, 5.0], r: [0.3, 0.6], sides: 6, op: 0.96, add: false },
+    fire: { col: 0xff5a14, core: 0xffe27a, h: [3.2, 6.0], r: [0.6, 1.1], sides: 6, op: 0.92, add: true },
+  }[style] || { col: hex, core: 0xffffff, h: [3, 5], r: [0.5, 0.9], sides: 5, op: 0.92, add: false };
+
+  const g = new THREE.Group();
+  g.position.set(x, y, z); g.rotation.y = yaw;
+  const outerM = new THREE.MeshBasicMaterial({ color: cfg.col, transparent: true, opacity: cfg.op, side: THREE.DoubleSide, depthWrite: false, blending: cfg.add ? THREE.AdditiveBlending : THREE.NormalBlending });
+  const coreM = new THREE.MeshBasicMaterial({ color: cfg.core, transparent: true, opacity: 0.82, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending });
+  outerM.userData.baseOp = cfg.op; coreM.userData.baseOp = 0.82;
+  for (let i = 0; i < count; i++) {
+    const t = count > 1 ? i / (count - 1) : 0;
+    let px, pz, delay;
+    if (layout === 'ring') {
+      const a = (i / count) * TAU + Math.random() * 0.25;
+      px = Math.cos(a) * radius; pz = Math.sin(a) * radius; delay = (i / count) * 0.22;
+    } else {
+      px = (Math.random() - 0.5) * 2.4; pz = 1.4 + t * len; delay = t * 0.28;
+    }
+    const h = cfg.h[0] + Math.random() * (cfg.h[1] - cfg.h[0]);
+    const r = cfg.r[0] + Math.random() * (cfg.r[1] - cfg.r[0]);
+    const geo = new THREE.ConeGeometry(r, h, cfg.sides); geo.translate(0, h / 2, 0);
+    const sp = new THREE.Mesh(geo, outerM);
+    sp.position.set(px, 0, pz);
+    sp.rotation.set((Math.random() - 0.5) * 0.42, Math.random() * TAU, (Math.random() - 0.5) * 0.42);
+    const cgeo = new THREE.ConeGeometry(r * 0.52, h * 0.92, cfg.sides); cgeo.translate(0, h * 0.46, 0);
+    sp.add(new THREE.Mesh(cgeo, coreM));
+    sp.userData.delay = delay;
+    g.add(sp);
+  }
+  return g;
+}
+
+/* Cột nguyên tố bốc cao (lửa / thủy trụ / gió) — xoắn ốc fBM sắc lửa + mềm viền Fresnel không bị khối ống cứng! */
+export function makeElementColumn(r, h, colA, colB) {
+  const geo = new THREE.CylinderGeometry(r * 0.36, r * 0.95, h, 28, 12, true); geo.translate(0, h / 2, 0);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uA: { value: new THREE.Color(colA) }, uB: { value: new THREE.Color(colB) }, uTime: { value: 0 }, uProg: { value: 0 } },
+    vertexShader: `
+      uniform float uTime;
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      void main(){
+        vUv = uv;
+        vec3 p = position;
+        float sway = sin(uv.y * 5.2 - uTime * 7.5) * 0.24 * uv.y;
+        p.x += sway; p.z += cos(uv.y * 4.5 - uTime * 6.8) * 0.24 * uv.y;
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vN = normalize(normalMatrix * normal);
+        vV = normalize(-mv.xyz);
+        gl_Position = projectionMatrix * mv;
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uA, uB; uniform float uTime, uProg;
+      varying vec2 vUv; varying vec3 vN; varying vec3 vV;
+      ${_noiseChunk}
+      void main() {
+        float twist = vUv.x * 8.0 + vUv.y * 2.6;
+        float fl1 = vFbm(vec2(twist + uTime * 1.4, vUv.y * 3.8 - uTime * 5.4));
+        float fl2 = vFbm(vec2(twist * 1.8 - uTime * 1.1, vUv.y * 6.2 - uTime * 7.0));
+        float flame = fl1 * 0.65 + fl2 * 0.45;
+        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 0.72);
+        float tipFade = smoothstep(1.0, 0.08, vUv.y);
+        float baseFade = smoothstep(0.0, 0.12, vUv.y);
+        float mask = smoothstep(0.42, 0.78, flame + (1.0 - vUv.y) * 0.26) * tipFade * baseFade * edge;
+        float fadeT = 1.0 - smoothstep(0.55, 1.0, uProg);
+        vec3 col = mix(uA * 1.25, uB * 1.4, smoothstep(0.22, 0.82, mask + fl2 * 0.35));
+        gl_FragColor = vec4(col * 1.25, clamp(mask * 1.15 * fadeT, 0.0, 0.94));
+      }
+    `,
+  });
+  return new THREE.Mesh(geo, mat);
+}
+
+/* Sóng quét mặt đất (quạt hoặc vòng tròn đầy đủ) */
+export function makeGroundWave(range, hex, span = TAU, yaw = 0) {
+  const inner = 0.4;
+  const geo = new THREE.RingGeometry(inner, range, 56, 1, -span / 2, span);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uColor: { value: new THREE.Color(hex) }, uProg: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 uColor; uniform float uProg, uTime; varying vec3 vP;
+      void main() {
+        float rad = clamp((length(vP.xy) - ${inner.toFixed(2)}) / ${(range - inner).toFixed(2)}, 0.0, 1.0);
+        float front = smoothstep(0.10, 0.0, abs(rad - uProg));
+        float trail = smoothstep(uProg + 0.02, uProg - 0.36, rad) * (0.5 + 0.5 * sin((rad - uProg) * 30.0 - uTime * 8.0));
+        float a = (front * 1.2 + trail * 0.5) * (1.0 - uProg * 0.6);
+        vec3 col = mix(uColor * 1.5, vec3(1.0), front * 0.7);
+        gl_FragColor = vec4(col * 1.3, clamp(a, 0.0, 1.0));
+      }
+    `,
+  });
+  const m = new THREE.Mesh(geo, mat);
+  m.rotation.x = -Math.PI / 2; m.rotation.z = yaw - Math.PI / 2;
+  return m;
+}
+
+/* Mây bão sét tím vòm thấp u ám phía trên đấu trường (Thiên Lôi Phán Quyết) */
+export function makeStormCloud(radius) {
+  const geo = new THREE.SphereGeometry(radius, 40, 14, 0, TAU, 0, Math.PI * 0.34);
+  geo.scale(1, 0.24, 1);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    uniforms: { uTime: { value: 0 }, uFlick: { value: 0 } },
+    vertexShader: `varying vec2 vUv; varying vec3 vP; void main(){ vUv = (position.xz / ${radius.toFixed(1)}); vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform float uTime, uFlick; varying vec2 vUv; varying vec3 vP;
+      ${_noiseChunk}
+      void main() {
+        float r = length(vUv);
+        float n = vFbm(vP.xz * 0.16 + vec2(uTime * 0.55, -uTime * 0.35));
+        float n2 = vFbm(vP.xz * 0.34 - vec2(uTime * 0.75, uTime * 0.3));
+        float dens = smoothstep(0.24, 0.72, n * 0.7 + n2 * 0.55) * (1.0 - smoothstep(0.55, 1.0, r));
+        vec3 dark = vec3(0.09, 0.04, 0.22);
+        vec3 lit = vec3(0.62, 0.34, 1.00);
+        vec3 col = mix(dark, lit, n2 * 0.72) + vec3(0.88, 0.75, 1.0) * uFlick * (0.45 + n);
+        gl_FragColor = vec4(col, clamp(dens * 0.94, 0.0, 0.94));
+      }
+    `,
+  });
+  return new THREE.Mesh(geo, mat);
 }
