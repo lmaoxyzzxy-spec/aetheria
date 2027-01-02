@@ -6,6 +6,8 @@ export const ELEMENTS = {
   cryo: { name: 'Băng', color: '#82e0ff', hex: 0x82e0ff, icon: 'cryo', badge: '❄️' },
   electro: { name: 'Lôi', color: '#c48aff', hex: 0xc48aff, icon: 'electro', badge: '⚡' },
   hydro: { name: 'Thủy', color: '#49b3ff', hex: 0x49b3ff, icon: 'hydro', badge: '💧' },
+  geo: { name: 'Nham', color: '#f2c45a', hex: 0xf2c45a, icon: 'geo', badge: '🪨' },
+  dendro: { name: 'Thảo', color: '#7be856', hex: 0x7be856, icon: 'dendro', badge: '🌿' },
 };
 
 /* 6 Phân vùng thế giới mở */
@@ -18,35 +20,92 @@ export const ZONES = [
   { id: 5, name: 'Vực Hư Không', sub: 'Đấu trường Cổ Long · Cấp 20 Boss', music: 'void', fogHex: 0x49355c, fogD: 0.0056 },
 ];
 
-/* 4 Nhân vật đội hình (chuyển nhanh bằng phím 1 / 2 / 3 / 4) */
+/* 8 Nhân vật (4 mở sẵn + 4 quay Cầu Nguyện!), đủ 7 nguyên tố Genshin! */
 export const HERO_DEFS = [
   {
-    id: 'traveler', key: '1', name: 'Lữ Khách', title: 'Người Du Hành Gió', el: 'anemo', wType: 'sword',
+    id: 'traveler', name: 'Lữ Khách', title: 'Người Du Hành Gió', star: 5, el: 'anemo', wType: 'sword', starter: true,
     baseHp: 1120, baseAtk: 132, baseDef: 72, hair: 0xf3dfad, outfit: 0xeef1f7, accent: 0x48cfa8, cape: 0x35b89a,
-    eName: 'Phong Toàn Trảm', eCd: 5.0, eCost: 0, eDesc: 'Tụ gió xoay hút quái quanh thân và chém bùng bão ngọc lục bảo (Áp ấn Gió).',
-    qName: 'Lốc Xoáy Thiên Không', qCd: 12.0, qCost: 50, qDesc: 'Triệu hồi cơn lốc khổng lồ cuốn phăng mọi kẻ địch phía trước, khuếch tán nguyên tố!',
+    combo: [1.0, 1.08, 1.32, 1.65], chargedName: 'Liên Trảm Gió', plungeName: 'Phong Giáng',
+    eTapName: 'Kiếm Gió', eHoldName: 'Bão Tụ Lực', eCd: 5.0, eHoldCd: 7.5, eParticles: 3,
+    eDesc: 'Nhấn: chém bão Gió đẩy lùi. Giữ: tụ lốc xoáy hút quái liên tục rồi phát nổ Khuếch Tán!',
+    qName: 'Lốc Xoáy Thiên Không', qCd: 14.0, qCost: 60, qDur: 7.0,
+    qDesc: 'Triệu hồi cơn lốc 3D tiến tới trước, HẤP THỤ Hỏa/Băng/Lôi/Thủy để đổi màu & nổ liên hoàn!',
+    constels: ['E Giữ hút quái mạnh hơn 35%', 'Nạp năng lượng +16%', 'Cấp Nộ Q +3', 'Giảm 10% ST khi giữ E', 'Cấp Kỹ năng E +3', 'Giảm 20% kháng nguyên tố địch'],
   },
   {
-    id: 'diemly', key: '2', name: 'Diễm Ly', title: 'Kỵ Sĩ Hỏa Long', el: 'pyro', wType: 'claymore',
+    id: 'diemly', name: 'Diễm Ly', title: 'Kỵ Sĩ Hỏa Long', star: 5, el: 'pyro', wType: 'claymore', starter: true,
     baseHp: 1280, baseAtk: 158, baseDef: 80, hair: 0xcf2f38, outfit: 0x3a2024, accent: 0xff7042, cape: 0xb8242e,
-    eName: 'Bạo Hỏa Trảm', eCd: 5.5, eCost: 0, eDesc: 'Giáng đại kiếm lửa xuống mặt đất tạo sóng nổ Hỏa, dễ kích Tan Chảy / Quá Tải.',
-    qName: 'Phượng Hoàng Nộ Hỏa', qCd: 13.0, qCost: 60, qDesc: 'Phóng luồng sóng lửa phượng hoàng rực cháy càn quét diện rộng phía trước.',
+    combo: [1.15, 1.28, 1.65], chargedName: 'Toàn Phong Hỏa', plungeName: 'Hỏa Tinh Giáng',
+    eTapName: 'Bạo Hỏa Trảm', eHoldName: 'Lửa Quét Ba Tầng', eCd: 5.5, eHoldCd: 8.5, eParticles: 3,
+    eDesc: 'Nhấn: vòng chém Hỏa ngang. Giữ: lao tới tung sóng lửa cực rộng đốt cháy kẻ địch!',
+    qName: 'Phượng Hoàng Nộ Hỏa', qCd: 13.0, qCost: 50, qDur: 8.0,
+    qDesc: 'Phóng chim lửa càn quét & để lại Vòng Đất Cháy tăng +25% ATK cho cả đội đứng trong vòng!',
+    constels: ['+15% ST lên quái HP >50%', '+10% ATK & tốc đánh khi bị trúng đòn', 'Cấp E +3', '+40% ST ở đòn E giữ', 'Cấp Q +3', 'Tất cả đòn thường chuyển thành Hỏa trong 6s sau Q'],
   },
   {
-    id: 'bangdao', key: '3', name: 'Băng Dao', title: 'Xạ Thủ Tuyết Sơn', el: 'cryo', wType: 'bow',
+    id: 'bangdao', name: 'Băng Dao', title: 'Xạ Thủ Tuyết Sơn', star: 4, el: 'cryo', wType: 'bow', starter: true,
     baseHp: 980, baseAtk: 146, baseDef: 64, hair: 0x9ed8f5, outfit: 0x263f66, accent: 0x72e2ff, cape: 0x4fa6e0,
-    eName: 'Mưa Băng Tiễn', eCd: 6.0, eCost: 0, eDesc: 'Bắn chùm 5 mũi tên băng parabol xuyên mục tiêu (Áp ấn Băng).',
-    qName: 'Bão Tuyết Vĩnh Hằng', qCd: 13.0, qCost: 55, qDesc: 'Mở đài hoa sen băng khổng lồ đóng băng & gây sát thương Băng liên tục.',
+    combo: [0.95, 1.05, 1.22, 1.5], chargedName: 'Băng Tiễn Tụ Khí', plungeName: 'Mưa Đá Rơi',
+    eTapName: 'Mưa Băng Tiễn', eHoldName: 'Phiến Băng Xuyên Phá', eCd: 6.0, eHoldCd: 8.0, eParticles: 3,
+    eDesc: 'Nhấn: bắn chùm 5 tên Băng. Giữ: bắn 7 tên băng xuyên thấu tạo sóng đóng băng!',
+    qName: 'Bão Tuyết Vĩnh Hằng', qCd: 14.0, qCost: 60, qDur: 8.0,
+    qDesc: 'Triệu hồi Đài Sen Băng xoay 3D rơi tinh thể băng liên tục trong 8s (hỗ trợ ngoài sân)!',
+    constels: ['+12% Tỷ lệ bạo kích trên quái bị Băng', 'Tên E xuyên thêm 1 mục tiêu', 'Cấp Q +3', 'Đứng trong bão tuyết +18% ST Băng', 'Cấp E +3', 'Giảm 25% thời gian hồi E'],
   },
   {
-    id: 'loivan', key: '4', name: 'Lôi Vân', title: 'Pháp Sư Tinh Lôi', el: 'electro', wType: 'catalyst',
+    id: 'loivan', name: 'Lôi Vân', title: 'Pháp Sư Tinh Lôi', star: 4, el: 'electro', wType: 'catalyst', starter: true,
     baseHp: 920, baseAtk: 162, baseDef: 60, hair: 0x5c3a8e, outfit: 0x2d1f47, accent: 0xc880ff, cape: 0x6a3cb5,
-    eName: 'Lôi Quang Cầu', eCd: 5.0, eCost: 0, eDesc: 'Gọi tia sét tím truy kích tối đa 3 quái gần nhất (Áp ấn Lôi).',
-    qName: 'Thiên Lôi Phán Quyết', qCd: 14.0, qCost: 60, qDesc: 'Giáng cơn mưa 6 tia thiên lôi nối tiếp nổ diện rộng quanh mục tiêu!',
+    combo: [1.0, 1.12, 1.4], chargedName: 'Sấm Giáng Diện Rộng', plungeName: 'Lôi Thần Giáng',
+    eTapName: 'Lôi Quang Cầu', eHoldName: 'Liên Hoàn Lôi Xích', eCd: 5.0, eHoldCd: 8.0, eParticles: 3,
+    eDesc: 'Nhấn: gọi 3 tia sét. Giữ: phóng dây sét tím nối liền tối đa 6 kẻ địch cùng lúc!',
+    qName: 'Thiên Lôi Phán Quyết', qCd: 15.0, qCost: 60, qDur: 9.0,
+    qDesc: 'Tạo Vòng Sét Hộ Thể bay theo nhân vật hiện tại — MỖI đòn thường kích thêm tia sét tím!',
+    constels: ['+20% ST phản ứng Quá Tải/Điện Cảm', 'Tăng bán kính sét nối E', 'Cấp E +3', 'Hồi 12 Năng lượng sau Q', 'Cấp Q +3', 'Sét Q bỏ qua 25% giáp quái'],
+  },
+  // --- 4 NHÂN VẬT ĐỘC QUYỀN QUAY CẦU NGUYỆN ---
+  {
+    id: 'hailam', name: 'Hải Lam', title: 'Kiếm Sĩ Thủy Triều', star: 5, el: 'hydro', wType: 'sword', featured: 'char1',
+    baseHp: 1360, baseAtk: 168, baseDef: 82, hair: 0x3b8eea, outfit: 0x1e4c80, accent: 0x45d8ff, cape: 0x1d70b8,
+    combo: [1.08, 1.2, 1.42, 1.8], chargedName: 'Sóng Kiếm Song Trảm', plungeName: 'Thủy Long Giáng',
+    eTapName: 'Lãng Trảm', eHoldName: 'Màn Mưa Chữa Lành', eCd: 5.5, eHoldCd: 9.0, eParticles: 4,
+    eDesc: 'Nhấn: sóng kiếm Thủy x2. Giữ: tạo mưa Thủy quanh thân hồi 20% HP & áp ướt kẻ địch!',
+    qName: 'Thủy Long Quyển', qCd: 14.0, qCost: 60, qDur: 9.0,
+    qDesc: 'Triệu hồi 4 Thủy Kiếm quay quanh sân, phóng tia nước & hồi máu liên tục khi đổi tướng!',
+    constels: ['Tạo thêm 1 Thủy Kiếm khi Q', 'Hồi máu Q +30%', 'Cấp Q +3', '+25% ST Bốc Hơi/Điện Cảm', 'Cấp E +3', 'Thủy Kiếm nổ vòng sóng mỗi 3s'],
+  },
+  {
+    id: 'nhamquan', name: 'Nham Quân', title: 'Đế Quân Nham Thạch', star: 5, el: 'geo', wType: 'claymore', featured: 'char2',
+    baseHp: 1580, baseAtk: 164, baseDef: 108, hair: 0x423020, outfit: 0x403324, accent: 0xf5c452, cape: 0x805a22,
+    combo: [1.18, 1.32, 1.75], chargedName: 'Toàn Nham Trấn', plungeName: 'Thiên Nham Giáng',
+    eTapName: 'Nham Trụ', eHoldName: 'Khiên Ngọc Bảo Hộ', eCd: 4.5, eHoldCd: 10.0, eParticles: 3,
+    eDesc: 'Nhấn: dựng Trụ Nham 3D cộng hưởng sóng xung kích. Giữ: bọc Khiên Ngọc hấp thụ 35% HP tối đa!',
+    qName: 'Thiên Tinh Rơi', qCd: 12.0, qCost: 40, qDur: 4.5,
+    qDesc: 'Thả THIÊN THẠCH KHỔNG LỒ từ bầu trời gây nổ khủng khiếp & hóa đá toàn bộ quái!',
+    constels: ['Dựng tối đa 2 Trụ Nham cùng lúc', 'Q tự bọc Khiên Ngọc cho đội', 'Cấp E +3', 'Hóa đá Q kéo dài thêm 2s', 'Cấp Q +3', 'Khiên Ngọc chuyển 25% ST nhận thành hồi HP'],
+  },
+  {
+    id: 'thaomien', name: 'Thảo Miên', title: 'Tri Thức Thảo Mộc', star: 4, el: 'dendro', wType: 'catalyst', featured4: true,
+    baseHp: 1020, baseAtk: 150, baseDef: 66, hair: 0x6ce858, outfit: 0xf2f7eb, accent: 0x52c444, cape: 0x3b9648,
+    combo: [0.98, 1.1, 1.38], chargedName: 'Đằng Thảo Phá', plungeName: 'Lục Diệp Giáng',
+    eTapName: 'Dây Leo Liên Kết', eHoldName: 'Quét Đánh Dấu 360°', eCd: 5.0, eHoldCd: 7.0, eParticles: 3,
+    eDesc: 'Gắn ấn Thảo diện rộng để kích Sum Suê (Hạt Thảo nổ!) & Thiêu Đốt cùng Thủy/Hỏa!',
+    qName: 'Điện Đường Thảo Nguyên', qCd: 13.5, qCost: 50, qDur: 9.0,
+    qDesc: 'Mở Thánh Đường Hoa Sen xanh rực rộng 12m, buff +30% ST phản ứng & liên tục áp Thảo!',
+    constels: ['Dây leo gây ST mỗi 2s', 'Thời gian Q +2.5s', 'Cấp E +3', 'Hạt Thảo nổ rộng +30%', 'Cấp Q +3', 'Tăng +20% ATK cho đồng đội trong Q'],
+  },
+  {
+    id: 'phongvu', name: 'Phong Vũ', title: 'Thi Sĩ Cánh Gió', star: 4, el: 'anemo', wType: 'bow', featured4: true,
+    baseHp: 960, baseAtk: 148, baseDef: 62, hair: 0x2a6668, outfit: 0x2e8064, accent: 0x7ef7cc, cape: 0x3eb08f,
+    combo: [0.95, 1.06, 1.25, 1.52], chargedName: 'Phong Tiễn Xoáy', plungeName: 'Gió Rơi',
+    eTapName: 'Khúc Gió Cao', eHoldName: 'Dòng Gió Đẩy Bay', eCd: 5.5, eHoldCd: 9.0, eParticles: 4,
+    eDesc: 'Nhấn: bùng gió nâng quái. Giữ: tạo DÒNG GIÓ bay cao ngay dưới chân để bung Cánh Gió!',
+    qName: 'Cơn Bão Tinh Tú', qCd: 14.0, qCost: 55, qDur: 7.0,
+    qDesc: 'Bắn hố đen gió hút mạnh mọi quái tụ lại giữa tâm bão & Khuếch Tán liên hồi!',
+    constels: ['Nhấn E bắn thêm 2 mũi tên gió', 'Giảm 15% kháng Gió', 'Cấp Q +3', 'Nhận +25% ST Gió sau khi nhặt hạt năng lượng', 'Cấp E +3', 'Giảm 20% kháng nguyên tố bị Khuếch Tán'],
   },
 ];
 
-/* 12 Điểm Dịch Chuyển (6 mở sẵn/dễ mở) */
+/* 6 Điểm Dịch Chuyển */
 export const WAYPOINTS = [
   { id: 'wp_meadow', name: 'Cổng Thảo Nguyên Gió', x: 0, z: 22, unlocked: true, zone: 0 },
   { id: 'wp_city', name: 'Quảng Trường Phong Lĩnh', x: -58, z: -20, unlocked: false, zone: 1 },
@@ -57,18 +116,40 @@ export const WAYPOINTS = [
 ];
 
 export const WEAPON_POOL = [
-  { id: 'w_wind_blade', name: 'Phong Ngâm Kiếm', type: 'sword', star: 4, atk: 42, crit: 0.08, desc: 'Tăng sát thương Gió & đánh thường.' },
-  { id: 'w_sky_blade', name: 'Thiên Không Thần Kiếm', type: 'sword', star: 5, atk: 76, crit: 0.16, desc: 'Ánh sáng bầu trời, bạo kích & tốc đánh vượt trội.' },
-  { id: 'w_flame_clay', name: 'Đại Kiếm Xích Hỏa', type: 'claymore', star: 4, atk: 48, crit: 0.06, desc: 'Nung trong lò đá Hoàng Kim.' },
-  { id: 'w_wolf_grav', name: 'Lang Mạt Đại Kiếm', type: 'claymore', star: 5, atk: 88, crit: 0.14, desc: 'Uy lực nghiền nát giáp quái.' },
-  { id: 'w_frost_bow', name: 'Cung Tuyết Ngân', type: 'bow', star: 4, atk: 44, crit: 0.1, desc: 'Mũi tên bay xa và sắc bén.' },
-  { id: 'w_amos_bow', name: 'Cung Tinh Hà', type: 'bow', star: 5, atk: 80, crit: 0.18, desc: 'Ánh sao dẫn lối mọi mũi tên.' },
-  { id: 'w_storm_orb', name: 'Pháp Khí Lôi Ngâm', type: 'catalyst', star: 4, atk: 45, crit: 0.09, desc: 'Tích tụ điện trường cường độ cao.' },
-  { id: 'w_atlas_orb', name: 'Thiên Lôi Điển Tịch', type: 'catalyst', star: 5, atk: 84, crit: 0.17, desc: 'Khuếch đại sát thương phản ứng nguyên tố.' },
-  { id: 'w_iron_3', name: 'Vũ Khí Sắt Chuẩn', type: 'sword', star: 3, atk: 24, crit: 0.02, desc: 'Bền bỉ, đáng tin cậy cho tân thủ.' },
+  // 5★ Featured / Standard
+  { id: 'w_sky_blade', name: 'Thiên Không Thần Kiếm', type: 'sword', star: 5, atk: 88, crit: 0.18, featured: true, desc: 'Ánh sáng bầu trời, bạo kích & tốc đánh vượt trội.' },
+  { id: 'w_hydro_blade', name: 'Hải Long Bích Kiếm', type: 'sword', star: 5, atk: 92, crit: 0.22, desc: 'Lưỡi kiếm nước ngọc lam sắc như pha lê.' },
+  { id: 'w_wolf_grav', name: 'Lang Mạt Đại Kiếm', type: 'claymore', star: 5, atk: 98, crit: 0.16, featured: true, desc: 'Uy lực nghiền nát giáp quái.' },
+  { id: 'w_geo_clay', name: 'Nham Bích Trọng Kiếm', type: 'claymore', star: 5, atk: 94, crit: 0.2, desc: 'Tăng thêm sức mạnh khi có Khiên.' },
+  { id: 'w_amos_bow', name: 'Cung Tinh Hà', type: 'bow', star: 5, atk: 86, crit: 0.2, desc: 'Ánh sao dẫn lối mọi mũi tên.' },
+  { id: 'w_atlas_orb', name: 'Thiên Lôi Điển Tịch', type: 'catalyst', star: 5, atk: 90, crit: 0.19, desc: 'Khuếch đại sát thương phản ứng nguyên tố.' },
+  // 4★
+  { id: 'w_wind_blade', name: 'Phong Ngâm Kiếm', type: 'sword', star: 4, atk: 46, crit: 0.09, desc: 'Tăng sát thương Gió & đánh thường.' },
+  { id: 'w_flame_clay', name: 'Đại Kiếm Xích Hỏa', type: 'claymore', star: 4, atk: 52, crit: 0.07, desc: 'Nung trong lò đá Hoàng Kim.' },
+  { id: 'w_frost_bow', name: 'Cung Tuyết Ngân', type: 'bow', star: 4, atk: 48, crit: 0.11, desc: 'Mũi tên bay xa và sắc bén.' },
+  { id: 'w_storm_orb', name: 'Pháp Khí Lôi Ngâm', type: 'catalyst', star: 4, atk: 49, crit: 0.1, desc: 'Tích tụ điện trường cường độ cao.' },
+  { id: 'w_dendro_orb', name: 'Lục Thảo Bảo Điển', type: 'catalyst', star: 4, atk: 47, crit: 0.1, desc: 'Tăng sức mạnh phản ứng Thảo.' },
+  // 3★
+  { id: 'w_iron_3', name: 'Kiếm Sắt Chuẩn', type: 'sword', star: 3, atk: 24, crit: 0.02, desc: 'Bền bỉ, đáng tin cậy cho tân thủ.' },
+  { id: 'w_cool_3', name: 'Lãnh Nhẫn Kiếm', type: 'sword', star: 3, atk: 26, crit: 0.04, desc: 'Tăng nhẹ ST lên địch Thủy/Băng.' },
   { id: 'w_old_clay_3', name: 'Đại Kiếm Cổ', type: 'claymore', star: 3, atk: 28, crit: 0.02, desc: 'Vũ khí hạng nặng cơ bản.' },
+  { id: 'w_blood_3', name: 'Huyết Thiết Đại Kiếm', type: 'claymore', star: 3, atk: 29, crit: 0.04, desc: 'Dành cho chiến binh Hỏa/Lôi.' },
   { id: 'w_hunter_3', name: 'Cung Thợ Săn', type: 'bow', star: 3, atk: 25, crit: 0.03, desc: 'Cung gỗ nhẹ, dễ ngắm.' },
+  { id: 'w_raven_3', name: 'Cung Hắc Vũ', type: 'bow', star: 3, atk: 26, crit: 0.05, desc: 'Sắc bén trong màn đêm.' },
   { id: 'w_app_3', name: 'Ngọc Pháp Sư', type: 'catalyst', star: 3, atk: 25, crit: 0.03, desc: 'Ngọc tập sự phát sáng nhẹ.' },
+  { id: 'w_thrill_3', name: 'Sách Diệt Long', type: 'catalyst', star: 3, atk: 24, crit: 0.04, desc: 'Bí kíp cổ giúp đổi tướng tăng công.' },
+];
+
+/* Cửa hàng Đổi Tinh Huy & Tinh Trần (y hệt Paimon's Bargains!) */
+export const SHOP_ITEMS = [
+  { id: 's_int_glitter', name: 'Mối Duyên Vương Vấn ×1', cur: 'starglitter', cost: 5, give: { intertwined: 1 }, desc: 'Dùng quay Banner Sự Kiện Nhân Vật / Vũ Khí.' },
+  { id: 's_acq_glitter', name: 'Mối Duyên Tương Ngộ ×1', cur: 'starglitter', cost: 5, give: { acquaint: 1 }, desc: 'Dùng quay Banner Thường.' },
+  { id: 's_hero_pv', name: 'Phong Vũ (4★ Gió/Cung)', cur: 'starglitter', cost: 34, heroId: 'phongvu', desc: 'Nhận ngay hoặc nâng +1 Cung Mệnh.' },
+  { id: 's_hero_tm', name: 'Thảo Miên (4★ Thảo/Pháp Khí)', cur: 'starglitter', cost: 34, heroId: 'thaomien', desc: 'Nhận ngay hoặc nâng +1 Cung Mệnh.' },
+  { id: 's_wp_4', name: 'Vũ Khí Hoàng Kim 4★', cur: 'starglitter', cost: 24, wpId: 'w_wind_blade', desc: 'Nhận ngay Phong Ngâm Kiếm (4★).' },
+  { id: 's_int_dust', name: 'Mối Duyên Vương Vấn ×1', cur: 'stardust', cost: 75, give: { intertwined: 1 }, desc: 'Đổi từ Tinh Trần rơi khi quay 3★.' },
+  { id: 's_acq_dust', name: 'Mối Duyên Tương Ngộ ×1', cur: 'stardust', cost: 75, give: { acquaint: 1 }, desc: 'Đổi từ Tinh Trần rơi khi quay 3★.' },
+  { id: 's_mora_dust', name: '10.000 Mora', cur: 'stardust', cost: 20, give: { mora: 10000 }, desc: 'Dùng nâng cấp nhân vật & thiên phú.' },
 ];
 
 export const ARTIFACT_SLOTS = [
@@ -77,7 +158,7 @@ export const ARTIFACT_SLOTS = [
   { id: 'goblet', name: 'Ly Nguyên Tố', icon: 'goblet', stat: 'em' },
   { id: 'crown', name: 'Nón Lý Trí', icon: 'crown', stat: 'crit' },
 ];
-export const ART_SETS = ['Gió Tự Do', 'Lửa Rực Cháy', 'Băng Vĩnh Cửu', 'Lôi Cổ Đại'];
+export const ART_SETS = ['Gió Tự Do', 'Lửa Rực Cháy', 'Băng Vĩnh Cửu', 'Lôi Cổ Đại', 'Nham Hoàng Kim', 'Thảo Cổ Thụ'];
 
 export const ITEMS = {
   sweet_flower: { name: 'Hoa Ngọt', color: '#ffd966', desc: 'Dùng để nấu gà nướng & hồi máu.' },
