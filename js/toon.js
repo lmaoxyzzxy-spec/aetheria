@@ -377,7 +377,7 @@ export function bakeSkyEnv(renderer, skyMesh) {
 
 /* ===== BẦU TRỜI ANIME SIÊU RỰC RỠ KIỂU GENSHIN (Azure + Đám Mây Cumulus Tầng + Mặt Trời + Sao) ===== */
 export function createAnimeSky() {
-  const geo = new THREE.SphereGeometry(430, 44, 28);
+  const geo = new THREE.SphereGeometry(320, 36, 24);
   const mat = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite: false,
     uniforms: {
