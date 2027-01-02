@@ -19,7 +19,9 @@ import {
   makeAnemoTornado, makePyroDomain, makePyroPhoenix,
   makeCryoLotus, makeLightningBolt, makeLightningArc, makeHydroSwordsGroup,
   makeGeoMeteor, makeGeoStele, makeDendroSanctuary, makeWindBlackhole, makeDashBurst,
+  makeShockDome, makeSpikeField, makeElementColumn, makeGroundWave, makeStormCloud,
 } from './vfx.js';
+import { CAM, camKick, updateCamFx, applyCamPost, camTimeScale, skillCam } from './camfx.js';
 import { resolveElementalReaction } from './combat.js';
 import { createUI } from './ui.js';
 
@@ -41,7 +43,7 @@ const G = {
   interact: null, shake: 0, zoneId: -1,
 };
 
-let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, tex, world, envTex, chunkStreamer;
+let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, fieldLight, strikeLight, tex, world, envTex, chunkStreamer;
 let footDustT = 0, activeLey = null;
 const sunProjVec = new THREE.Vector3();
 const heroMeshMap = new Map();
@@ -297,6 +299,30 @@ function addPillar(x, y, z, r, h, dur, hex) {
   m.position.set(x, y + h / 2, z); scene.add(m);
   G.fx.push({ mesh: m, t: 0, dur, kind: 'pillar' });
 }
+/* ----- Helper VFX nâng cao: vòm xung kích, cọc mọc từ đất, cột nguyên tố, sóng quét, đèn động & hẹn giờ ----- */
+function addDome(x, y, z, r, hex, dur = 0.8) {
+  const m = makeShockDome(r, hex); m.position.set(x, y, z); m.scale.setScalar(0.25); scene.add(m);
+  G.fx.push({ mesh: m, t: 0, dur, kind: 'dome' });
+}
+function addSpikes(x, y, z, yaw, hex, opts, dur = 1.0) {
+  const g = makeSpikeField(x, y, z, yaw, hex, opts); scene.add(g);
+  g.children.forEach((c) => c.scale.set(1, 0.001, 1));
+  G.fx.push({ mesh: g, t: 0, dur, kind: 'eruption' });
+}
+function addColumn(x, y, z, r, h, colA, colB, dur = 0.85) {
+  const m = makeElementColumn(r, h, colA, colB); m.position.set(x, y, z); m.scale.set(1, 0.001, 1); scene.add(m);
+  G.fx.push({ mesh: m, t: 0, dur, kind: 'column' });
+}
+function addGroundWave(x, y, z, yaw, range, hex, span = TAU, dur = 0.65) {
+  const m = makeGroundWave(range, hex, span, yaw); m.position.set(x, y + 0.22, z); scene.add(m);
+  G.fx.push({ mesh: m, t: 0, dur, kind: 'wave' });
+}
+function castLight(which, hex, intensity, x, y, z, dist = 26) {
+  const L = which === 'field' ? fieldLight : strikeLight; if (!L) return;
+  L.color.setHex(hex); L.intensity = intensity; L.distance = dist; L.position.set(x, y, z);
+}
+function after(sec, fn) { (G.delayed || (G.delayed = [])).push({ t: sec, fn }); }
+
 function spawnEnergyParticles(x, y, z, elType, count = 3) {
   const hex = ELEMENTS[elType].hex;
   for (let i = 0; i < count; i++) {
@@ -581,6 +607,8 @@ function normalAttack() {
       addSlashArc(G.p.x + fx * 1.2, G.p.y + 1.2, G.p.z + fz * 1.2, G.p.yaw, r * 0.22, r * 1.25, 0.48, elH, -Math.PI / 2, 0, 5.4);
       addMagicWave(G.p.x + fx * 1.8, G.p.y, G.p.z + fz * 1.8, r * 1.1, 0.72, elH);
       burst(G.p.x + fx * 2.0, G.p.y + 1.1, G.p.z + fz * 2.0, elH, 28, 9.5);
+      castLight('strike', elH, 10, G.p.x + fx * 2.0, G.p.y + 1.8, G.p.z + fz * 2.0, 26);
+      camKick({ rumble: 0.22, fov: -2.4, radial: 0.045, aberr: 0.007, flash: [elH, 0.14], bloom: 0.16 });
     }
     SFX.play('hit');
   }
@@ -595,6 +623,8 @@ function chargedAttack() {
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw), hex = ELEMENTS[def.el].hex;
   const dmg = ah.atk * 2.15 * talMult(ah, 'na');
   UI.showReaction(def.chargedName.toUpperCase(), ELEMENTS[def.el].color);
+  castLight('strike', hex, 13, G.p.x + fx * 2.4, G.p.y + 2.0, G.p.z + fz * 2.4, 30);
+  camKick({ rumble: 0.34, fov: 3.2, roll: 0.04, radial: 0.06, aberr: 0.011, flash: [hex, 0.20], tint: [hex, 0.12, 0.22], bloom: 0.24 });
   if (def.wType === 'bow') {
     fireProj(G.p.x + fx * 0.9, G.p.y + 1.5, G.p.z + fz * 0.9, fx * 44, 0.8, fz * 44, dmg * 1.25, def.el, 'p', 2.1, 0.45, true, true);
     addDashRing(G.p.x + fx * 1.2, G.p.y + 0.5, G.p.z + fz * 1.2, G.p.yaw, hex);
@@ -618,145 +648,189 @@ function chargedAttack() {
   triggerElectroRingProc(); SFX.play('react');
 }
 
-/* ----- Kỹ Năng E: Nhấn Nhanh vs Giữ Lâu (cho ĐỦ 8 NHÂN VẬT!) ----- */
+/* ----- Kỹ Năng E: Nhấn Nhanh vs Giữ Lâu — 8 tướng, mỗi người một phong cách + ánh sáng + camera riêng! ----- */
 function useSkillE(isHold = false) {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.eCd > 0 || ah.hp <= 0) return;
-  autoFaceNearest(14); flashSkillLight(elH, 6.2);
+  autoFaceNearest(14); flashSkillLight(elH, 8.0);
   ah.eCd = isHold ? def.eHoldCd : def.eCd;
   G.p.atkAnim = 0.28;
-  const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw);
+  const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw), yaw = G.p.yaw;
+  const px = G.p.x, py = G.p.y, pz = G.p.z;
+  const gh = (x, z) => getHeight(x, z);
   const mult = (isHold ? 3.1 : 2.1) * talMult(ah, 'e');
   const sfxName = (def.el === 'geo' || def.el === 'dendro' || def.el === 'hydro') ? 'anemo' : def.el;
   SFX.play(sfxName);
   if (isHold) UI.showReaction(def.eHoldName.toUpperCase(), ELEMENTS[def.el].color);
-  spawnEnergyParticles(G.p.x + fx * 2, G.p.y + 1.0, G.p.z + fz * 2, def.el, def.eParticles || 3);
+  spawnEnergyParticles(px + fx * 2, py + 1.0, pz + fz * 2, def.el, def.eParticles || 3);
+  skillCam('e', def.id, elH, isHold);
+  castLight('strike', elH, isHold ? 14 : 9, px + fx * 2.5, py + 2.6, pz + fz * 2.5, 32);
 
   if (def.id === 'traveler') {
     G.p.spin = isHold ? 0.85 : 0.45;
-    G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - G.p.x, e.z - G.p.z) < (isHold ? 13 : 9) && e.type !== 'boss') { e.x = lerp(e.x, G.p.x, isHold ? 0.68 : 0.42); e.z = lerp(e.z, G.p.z, isHold ? 0.68 : 0.42); } });
-    aoePlayer(G.p.x, G.p.z, isHold ? 10.5 : 7.8, ah.atk * mult, 'anemo', isHold ? 14 : 9);
-    addMagicWave(G.p.x, G.p.y, G.p.z, isHold ? 10.2 : 7.6, 0.72, elH);
-    addSlashArc(G.p.x, G.p.y + 1.1, G.p.z, G.p.yaw, 2.0, isHold ? 9.5 : 6.8, 0.36, elH);
-    addSlashArc(G.p.x, G.p.y + 1.5, G.p.z, G.p.yaw + 2.2, 1.5, isHold ? 8.2 : 5.5, 0.42, 0xc2fff0, -Math.PI / 2, 0.4);
-    burst(G.p.x, G.p.y + 1.2, G.p.z, elH, isHold ? 42 : 26, 11);
+    G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - px, e.z - pz) < (isHold ? 13 : 9) && e.type !== 'boss') { e.x = lerp(e.x, px, isHold ? 0.68 : 0.42); e.z = lerp(e.z, pz, isHold ? 0.68 : 0.42); } });
+    aoePlayer(px, pz, isHold ? 10.5 : 7.8, ah.atk * mult, 'anemo', isHold ? 14 : 9);
+    addGroundWave(px, py, pz, yaw, isHold ? 11.5 : 8.5, elH, TAU, 0.72);
+    addColumn(px, py, pz, isHold ? 3.0 : 2.0, isHold ? 15 : 9, 0x4fe8c0, 0xffffff, 0.9);
+    addSlashArc(px, py + 1.1, pz, yaw, 2.0, isHold ? 9.5 : 6.8, 0.40, elH);
+    addSlashArc(px, py + 1.5, pz, yaw + 2.2, 1.5, isHold ? 8.2 : 5.5, 0.44, 0xc2fff0, -Math.PI / 2, 0.4);
+    if (isHold) addDome(px, py, pz, 10.5, elH, 0.85);
+    burst(px, py + 1.2, pz, elH, isHold ? 44 : 26, 11);
   } else if (def.id === 'diemly') {
     const cnt = isHold ? 3 : 1;
     for (let i = 0; i < cnt; i++) {
       const dist = 2.4 + i * 2.2;
-      aoePlayer(G.p.x + fx * dist, G.p.z + fz * dist, isHold ? 6.8 : 6.0, ah.atk * (mult / (isHold ? 1.8 : 1)), 'pyro', 11);
-      addSlashArc(G.p.x + fx * (dist * 0.6), G.p.y + 1.05, G.p.z + fz * (dist * 0.6), G.p.yaw, 1.6, isHold ? 6.6 : 5.4, 0.36 + i * 0.08, 0xff7838);
-      addMagicWave(G.p.x + fx * dist, G.p.y, G.p.z + fz * dist, 5.2, 0.52, 0xff5a22);
+      aoePlayer(px + fx * dist, pz + fz * dist, isHold ? 6.8 : 6.0, ah.atk * (mult / (isHold ? 1.8 : 1)), 'pyro', 11);
+      addSlashArc(px + fx * (dist * 0.6), py + 1.05, pz + fz * (dist * 0.6), yaw, 1.6, isHold ? 6.6 : 5.4, 0.40 + i * 0.08, 0xff7838);
     }
-    burst(G.p.x + fx * 3, G.p.y + 1.0, G.p.z + fz * 3, 0xffa838, 34, 10); G.shake = isHold ? 0.65 : 0.45;
+    addGroundWave(px, py, pz, yaw, isHold ? 12 : 9, 0xff6a2a, isHold ? 2.7 : 2.0, 0.62);
+    addSpikes(px + fx * 1.5, py, pz + fz * 1.5, yaw, 0xff6a2a, { style: 'fire', layout: 'line', len: isHold ? 10 : 6.5, count: isHold ? 8 : 5 }, 1.0);
+    if (isHold) for (let i = 0; i < 3; i++) { const cx = px + fx * (3.5 + i * 3.2), cz = pz + fz * (3.5 + i * 3.2); after(0.08 + i * 0.12, () => addColumn(cx, gh(cx, cz), cz, 1.7, 11, 0xff3c0a, 0xffe070, 0.95)); }
+    burst(px + fx * 3, py + 1.0, pz + fz * 3, 0xffa838, 36, 10); G.shake = isHold ? 0.7 : 0.45;
   } else if (def.id === 'bangdao') {
     const n = isHold ? 3 : 2;
-    addMagicWave(G.p.x, G.p.y, G.p.z, 6.2, 0.55, 0x82e0ff);
+    addGroundWave(px, py, pz, yaw, 10, 0x82e0ff, isHold ? 2.5 : 1.7, 0.6);
     for (let i = -n; i <= n; i++) {
-      const a = G.p.yaw + i * (isHold ? 0.14 : 0.17);
-      fireProj(G.p.x, G.p.y + 1.5, G.p.z, Math.sin(a) * (isHold ? 42 : 36), 0.9, Math.cos(a) * (isHold ? 42 : 36), ah.atk * (isHold ? 1.45 : 1.15) * talMult(ah, 'e'), 'cryo', 'p', 1.8, 0.34, true, isHold);
+      const a = yaw + i * (isHold ? 0.14 : 0.17);
+      fireProj(px, py + 1.5, pz, Math.sin(a) * (isHold ? 42 : 36), 0.9, Math.cos(a) * (isHold ? 42 : 36), ah.atk * (isHold ? 1.45 : 1.15) * talMult(ah, 'e'), 'cryo', 'p', 1.8, 0.34, true, isHold);
+    }
+    addSpikes(px + fx * 2, py, pz + fz * 2, yaw, 0x9fe8ff, { style: 'ice', layout: 'line', len: isHold ? 13 : 9, count: isHold ? 9 : 6 }, 1.05);
+    if (isHold) {
+      const tx = px + fx * 9, tz = pz + fz * 9, ty = gh(tx, tz);
+      after(0.18, () => { addSpikes(tx, ty, tz, 0, 0x9fe8ff, { style: 'ice', layout: 'ring', radius: 4.5, count: 9 }, 1.05); addDome(tx, ty, tz, 6.8, 0x9fe8ff, 0.85); castLight('strike', 0xbff0ff, 14, tx, ty + 4, tz, 34); });
     }
   } else if (def.id === 'loivan') {
-    const tgts = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 24).slice(0, isHold ? 6 : 3);
+    const tgts = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - px, e.z - pz) < 24).slice(0, isHold ? 6 : 3);
     tgts.forEach((t, idx) => {
-      damageEnemy(t, ah.atk * (isHold ? 2.4 : 2.0) * talMult(ah, 'e'), 'electro', 4);
-      addBoltFX(t.x, t.y, t.z, 24, elH, 0.65);
-      addMagicWave(t.x, t.y, t.z, 4.4, 0.68, elH);
-      if (idx > 0) addLightningArcFX(tgts[idx - 1].x, tgts[idx - 1].y + 1.2, tgts[idx - 1].z, t.x, t.y + 1.2, t.z, elH, 0.55);
-      burst(t.x, t.y + 1.2, t.z, elH, 24, 8);
+      after(idx * 0.07, () => {
+        damageEnemy(t, ah.atk * (isHold ? 2.4 : 2.0) * talMult(ah, 'e'), 'electro', 4);
+        addBoltFX(t.x, t.y, t.z, 26, elH, 0.62);
+        addMagicWave(t.x, t.y, t.z, 4.6, 0.68, elH);
+        addDome(t.x, t.y, t.z, 3.8, elH, 0.55);
+        castLight('strike', 0xd6b0ff, 18, t.x, t.y + 5, t.z, 36);
+        skillCam('strike', def.id, elH);
+        if (idx > 0) addLightningArcFX(tgts[idx - 1].x, tgts[idx - 1].y + 1.2, tgts[idx - 1].z, t.x, t.y + 1.2, t.z, elH, 0.55);
+        burst(t.x, t.y + 1.2, t.z, elH, 24, 8);
+      });
     });
-    if (!tgts.length) { addBoltFX(G.p.x + fx * 6, G.p.y, G.p.z + fz * 6, 24, elH, 0.65); addMagicWave(G.p.x + fx * 6, G.p.y, G.p.z + fz * 6, 5.0, 0.68, elH); }
+    if (!tgts.length) { addBoltFX(px + fx * 6, py, pz + fz * 6, 26, elH, 0.62); addMagicWave(px + fx * 6, py, pz + fz * 6, 5.0, 0.68, elH); addDome(px + fx * 6, py, pz + fz * 6, 4.2, elH, 0.55); }
+    if (isHold) addGroundWave(px, py, pz, yaw, 12, elH, TAU, 0.7);
   } else if (def.id === 'hailam') {
     if (isHold) {
       ah.hp = Math.min(ah.maxHp, ah.hp + ah.maxHp * 0.22);
       UI.toast('Màn Mưa Chữa Lành +22% HP!', 'good');
-      aoePlayer(G.p.x, G.p.z, 8.5, ah.atk * 1.9 * talMult(ah, 'e'), 'hydro', 5);
-      addMagicWave(G.p.x, G.p.y, G.p.z, 8.8, 0.9, 0x45d8ff);
-      burst(G.p.x, G.p.y + 4.0, G.p.z, 0x7ce8ff, 34, 8);
+      aoePlayer(px, pz, 8.5, ah.atk * 1.9 * talMult(ah, 'e'), 'hydro', 5);
+      addGroundWave(px, py, pz, yaw, 11, 0x45d8ff, TAU, 0.85);
+      addDome(px, py, pz, 9.5, 0x45d8ff, 0.9);
+      for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU, cx = px + Math.cos(a) * 5.6, cz = pz + Math.sin(a) * 5.6; after(i * 0.07, () => addColumn(cx, gh(cx, cz), cz, 1.2, 8.5, 0x1f8fff, 0xe6fdff, 0.85)); }
+      burst(px, py + 4.0, pz, 0x7ce8ff, 36, 8);
     } else {
-      aoePlayer(G.p.x + fx * 2.4, G.p.z + fz * 2.4, 5.8, ah.atk * 2.2 * talMult(ah, 'e'), 'hydro', 8);
-      addSlashArc(G.p.x + fx * 1.2, G.p.y + 1.1, G.p.z + fz * 1.2, G.p.yaw, 1.5, 5.6, 0.38, 0x45d8ff);
+      aoePlayer(px + fx * 2.4, pz + fz * 2.4, 5.8, ah.atk * 2.2 * talMult(ah, 'e'), 'hydro', 8);
+      addSlashArc(px + fx * 1.2, py + 1.1, pz + fz * 1.2, yaw, 1.5, 5.6, 0.42, 0x45d8ff);
+      addGroundWave(px, py, pz, yaw, 9.5, 0x45d8ff, 2.6, 0.65);
+      [3.6, 6.8].forEach((d, i) => { const cx = px + fx * d, cz = pz + fz * d; after(i * 0.1, () => addColumn(cx, gh(cx, cz), cz, 1.3, 7.5, 0x1f8fff, 0xe6fdff, 0.8)); });
     }
   } else if (def.id === 'nhamquan') {
+    addGroundWave(px, py, pz, yaw, isHold ? 10 : 8, 0xf5c452, TAU, 0.7);
     if (isHold) {
       G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.35); G.shieldColor = 0xf5c452;
       UI.toast('Khiên Ngọc Bảo Hộ kích hoạt!', 'gold');
-      addMagicWave(G.p.x, G.p.y, G.p.z, 6.8, 0.72, 0xf5c452);
-      aoePlayer(G.p.x, G.p.z, 6.0, ah.atk * 1.5 * talMult(ah, 'e'), 'geo', 9);
+      addMagicWave(px, py, pz, 6.8, 0.72, 0xf5c452);
+      addSpikes(px, py, pz, 0, 0xd9a441, { style: 'geo', layout: 'ring', radius: 5.2, count: 9 }, 1.0);
+      addDome(px, py, pz, 7.5, 0xf5c452, 0.85);
+      aoePlayer(px, pz, 6.0, ah.atk * 1.5 * talMult(ah, 'e'), 'geo', 9);
     } else {
-      const px = G.p.x + fx * 3.5, pz = G.p.z + fz * 3.5, py = getHeight(px, pz);
-      const pil = makeGeoStele(); pil.position.set(px, py, pz); scene.add(pil);
-      addMagicWave(px, py, pz, 6.2, 0.75, 0xf5c452);
-      addSpikesFX(px, py, pz, 4.4, 0xf5c452, 0.55);
-      G.burstFields.push({ kind: 'geoPillar', mesh: pil, x: px, y: py, z: pz, life: 12, tick: 0.4, dmg: ah.atk * 0.85 * talMult(ah, 'e') });
-      aoePlayer(px, pz, 5.5, ah.atk * 1.8 * talMult(ah, 'e'), 'geo', 8);
+      const sx = px + fx * 3.5, sz = pz + fz * 3.5, sy = gh(sx, sz);
+      const pil = makeGeoStele(); pil.position.set(sx, sy, sz); scene.add(pil);
+      addMagicWave(sx, sy, sz, 6.2, 0.75, 0xf5c452);
+      addSpikes(sx, sy, sz, 0, 0xd9a441, { style: 'geo', layout: 'ring', radius: 4.0, count: 8 }, 1.0);
+      G.burstFields.push({ kind: 'geoPillar', mesh: pil, x: sx, y: sy, z: sz, life: 12, tick: 0.4, dmg: ah.atk * 0.85 * talMult(ah, 'e'), lightHex: 0xffcf5a, lightI: 4 });
+      aoePlayer(sx, sz, 5.5, ah.atk * 1.8 * talMult(ah, 'e'), 'geo', 8);
     }
   } else if (def.id === 'thaomien') {
-    aoePlayer(G.p.x, G.p.z, isHold ? 11.5 : 7.8, ah.atk * mult, 'dendro', 4);
-    addMagicWave(G.p.x, G.p.y, G.p.z, isHold ? 11.5 : 8.0, 0.78, 0x7be856);
-    burst(G.p.x, G.p.y + 1.1, G.p.z, 0x7be856, 32, 9);
+    aoePlayer(px, pz, isHold ? 11.5 : 7.8, ah.atk * mult, 'dendro', 4);
+    addGroundWave(px, py, pz, yaw, isHold ? 12.5 : 9, 0x7be856, TAU, 0.78);
+    addSpikes(px, py, pz, 0, 0x57c23a, { style: 'vine', layout: 'ring', radius: isHold ? 9 : 6, count: isHold ? 16 : 9 }, 1.15);
+    if (isHold) { addSpikes(px, py, pz, 0, 0x57c23a, { style: 'vine', layout: 'ring', radius: 4.2, count: 8 }, 1.15); addDome(px, py, pz, 11.5, 0x8dff5a, 0.9); }
+    burst(px, py + 1.1, pz, 0x7be856, 34, 9);
   } else if (def.id === 'phongvu') {
     if (isHold) {
       G.p.vy = 18.5; G.p.grounded = false; G.p.gliding = true;
-      addDashRing(G.p.x, G.p.y, G.p.z, G.p.yaw, 0x7ef7cc);
+      addDashRing(px, py, pz, yaw, 0x7ef7cc);
+      addColumn(px, py, pz, 2.8, 15, 0x4fe8c0, 0xffffff, 1.0);
+      addDome(px, py, pz, 9.5, 0x7ef7cc, 0.85);
       UI.toast('Dòng Gió nâng cao — Bung Cánh Gió!', 'good'); SFX.play('glide');
-    }
-    aoePlayer(G.p.x, G.p.z, 7.5, ah.atk * mult, 'anemo', 12);
-    addMagicWave(G.p.x, G.p.y, G.p.z, 7.8, 0.65, 0x7ef7cc);
+    } else addColumn(px, py, pz, 1.8, 8, 0x4fe8c0, 0xffffff, 0.8);
+    aoePlayer(px, pz, 7.5, ah.atk * mult, 'anemo', 12);
+    addGroundWave(px, py, pz, yaw, isHold ? 11 : 8.5, 0x7ef7cc, TAU, 0.7);
   }
 }
 
-/* ----- Kỹ Năng Nộ Q: Tồn tại ngoài sân (Quickswap Team Rotations!) ----- */
+/* ----- Kỹ Năng Nộ Q: Tồn tại ngoài sân — mỗi tướng 1 màn trình diễn điện ảnh riêng (ánh sáng + camera + hậu kỳ!) ----- */
 function useSkillQ() {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.qCd > 0 || ah.energy < def.qCost || ah.hp <= 0) return;
-  autoFaceNearest(18); flashSkillLight(elH, 13.5); G.hitStop = 0.056;
+  autoFaceNearest(18); flashSkillLight(elH, 15); G.hitStop = 0.056;
   G.p.qPoseT = 0.78; G.p.burstZoomT = 0.90; G.p.burstDimT = 1.05;
   triggerBurstFlash(elH, def.name, def.qName, def.el);
+  skillCam('q', def.id, elH, false);
   ah.qCd = def.qCd; ah.energy = 0; G.p.invuln = 1.3; G.shake = 1.0;
-  const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw);
+  const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw), yaw = G.p.yaw;
+  const px = G.p.x, py = G.p.y, pz = G.p.z;
+  const gh = (x, z) => getHeight(x, z);
   const qDmg = ah.atk * talMult(ah, 'q');
+  castLight('strike', elH, 24, px + fx * 2, py + 4, pz + fz * 2, 52);
   SFX.play(def.el === 'geo' || def.el === 'dendro' || def.el === 'hydro' ? 'anemo' : def.el); SFX.play('react');
   UI.showReaction(def.qName.toUpperCase(), ELEMENTS[def.el].color);
-  addMagicWave(G.p.x, G.p.y, G.p.z, 11.5, 0.95, elH);
-  burst(G.p.x + fx * 3, G.p.y + 2.0, G.p.z + fz * 3, elH, 46, 12);
+  addMagicWave(px, py, pz, 11.5, 0.95, elH);
+  addGroundWave(px, py, pz, yaw, 15, elH, TAU, 0.95);
+  addDome(px, py, pz, 13, elH, 0.95);
+  burst(px + fx * 3, py + 2.0, pz + fz * 3, elH, 50, 12);
 
   if (def.id === 'traveler') {
     const tor = makeAnemoTornado(elH);
-    tor.position.set(G.p.x + fx * 6.0, G.p.y, G.p.z + fz * 6.0); scene.add(tor);
-    G.burstFields.push({ kind: 'tornado', mesh: tor, x: tor.position.x, y: G.p.y, z: tor.position.z, vx: fx * 4.2, vz: fz * 4.2, el: 'anemo', life: 7.0, tick: 0.4, dmg: qDmg * 1.1 });
+    tor.position.set(px + fx * 6.0, py, pz + fz * 6.0); scene.add(tor);
+    G.burstFields.push({ kind: 'tornado', mesh: tor, x: tor.position.x, y: py, z: tor.position.z, vx: fx * 4.2, vz: fz * 4.2, el: 'anemo', life: 7.0, tick: 0.4, dmg: qDmg * 1.1, lightHex: 0x6ef0c8, lightI: 9 });
   } else if (def.id === 'diemly') {
-    aoePlayer(G.p.x + fx * 5, G.p.z + fz * 5, 11.5, qDmg * 3.8, 'pyro', 12);
-    const bird = makePyroPhoenix(); bird.position.set(G.p.x + fx * 2.5, G.p.y + 2.2, G.p.z + fz * 2.5); bird.rotation.y = G.p.yaw; scene.add(bird);
-    G.burstFields.push({ kind: 'phoenix', mesh: bird, x: G.p.x + fx * 2.5, y: G.p.y + 2.2, z: G.p.z + fz * 2.5, vx: fx * 11, vz: fz * 11, life: 2.0, tick: 0.32, dmg: qDmg * 1.2 });
-    const dom = makePyroDomain(9.5); dom.position.set(G.p.x, G.p.y, G.p.z); scene.add(dom);
-    G.burstFields.push({ kind: 'pyroField', mesh: dom, x: G.p.x, y: G.p.y, z: G.p.z, life: 8.0, tick: 1.0, dmg: qDmg * 0.9 });
+    aoePlayer(px + fx * 5, pz + fz * 5, 11.5, qDmg * 3.8, 'pyro', 12);
+    const bird = makePyroPhoenix(); bird.position.set(px + fx * 2.5, py + 2.2, pz + fz * 2.5); bird.rotation.y = yaw; scene.add(bird);
+    G.burstFields.push({ kind: 'phoenix', mesh: bird, x: px + fx * 2.5, y: py + 2.2, z: pz + fz * 2.5, vx: fx * 11, vz: fz * 11, life: 2.0, tick: 0.32, dmg: qDmg * 1.2, lightHex: 0xff8a30, lightI: 14 });
+    const dom = makePyroDomain(9.5); dom.position.set(px, py, pz); scene.add(dom);
+    G.burstFields.push({ kind: 'pyroField', mesh: dom, x: px, y: py, z: pz, life: 8.0, tick: 1.0, dmg: qDmg * 0.9, lightHex: 0xff6a2a, lightI: 8 });
+    for (let i = 0; i < 6; i++) { const a = yaw - 1.5 + (i / 5) * 3.0, cx = px + Math.sin(a) * 8.2, cz = pz + Math.cos(a) * 8.2; after(i * 0.055, () => { addColumn(cx, gh(cx, cz), cz, 1.45, 10.5, 0xe82404, 0xffe46b, 1.25); castLight('strike', 0xff7a2a, 14, cx, gh(cx, cz) + 3, cz, 32); }); }
   } else if (def.id === 'bangdao') {
-    const lot = makeCryoLotus(); lot.position.set(G.p.x + fx * 3, G.p.y + 4.1, G.p.z + fz * 3); scene.add(lot);
-    G.burstFields.push({ kind: 'cryoLotus', mesh: lot, x: lot.position.x, y: G.p.y, z: lot.position.z, life: 8.0, tick: 0.6, dmg: qDmg * 1.25 });
+    const lot = makeCryoLotus(); lot.position.set(px + fx * 3, py + 4.1, pz + fz * 3); scene.add(lot);
+    G.burstFields.push({ kind: 'cryoLotus', mesh: lot, x: lot.position.x, y: py, z: lot.position.z, life: 8.0, tick: 0.6, dmg: qDmg * 1.25, lightHex: 0x82e0ff, lightI: 9 });
+    [[5, 8], [8.6, 11], [12.2, 14]].forEach(([r, c], i) => after(i * 0.16, () => { addSpikes(px, py, pz, 0, 0x9fe8ff, { style: 'ice', layout: 'ring', radius: r, count: c }, 1.3); castLight('strike', 0xbff0ff, 14, px, py + 4, pz, 40); }));
   } else if (def.id === 'loivan') {
     const rg = new THREE.Group();
     const t1 = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.14, 8, 36), new THREE.MeshBasicMaterial({ color: 0xc48aff, blending: THREE.AdditiveBlending }));
     const t2 = new THREE.Mesh(new THREE.TorusGeometry(2.8, 0.06, 6, 36), new THREE.MeshBasicMaterial({ color: 0xffffff, blending: THREE.AdditiveBlending }));
     t1.rotation.x = Math.PI / 2; t2.rotation.x = Math.PI / 2.2; rg.add(t1, t2); scene.add(rg);
     G.burstFields.push({ kind: 'electroRing', mesh: rg, life: 9.0, cd: 0, dmg: qDmg * 0.95 });
-    for (let i = 0; i < 4; i++) { const a = (i / 4) * TAU; addBoltFX(G.p.x + Math.cos(a) * 5.5, G.p.y, G.p.z + Math.sin(a) * 5.5, 22, 0xc48aff, 0.45); }
-    aoePlayer(G.p.x, G.p.z, 10, qDmg * 2.2, 'electro', 8);
+    const cloud = makeStormCloud(22); cloud.position.set(px + fx * 6, py + 7.2, pz + fz * 6); scene.add(cloud);
+    G.burstFields.push({ kind: 'thunder', mesh: cloud, x: px, y: py, z: pz, life: 8.0, tick: 0.18, dmg: qDmg * 0.85, lightHex: 0xb47dff, lightI: 9 });
+    for (let i = 0; i < 4; i++) { const a = yaw - 0.95 + (i / 3) * 1.9, bx = px + Math.sin(a) * 7.5, bz = pz + Math.cos(a) * 7.5; after(i * 0.09, () => { addBoltFX(bx, gh(bx, bz), bz, 15, 0xa855ff, 0.72); addDome(bx, gh(bx, bz), bz, 3.6, 0xb47dff, 0.55); skillCam('strike', def.id, elH); }); }
+    aoePlayer(px, pz, 10, qDmg * 2.2, 'electro', 8);
   } else if (def.id === 'hailam') {
     const grp = makeHydroSwordsGroup(); scene.add(grp);
-    G.burstFields.push({ kind: 'hydroSwords', mesh: grp, life: 9.0, tick: 1.0, dmg: qDmg * 1.25 });
+    G.burstFields.push({ kind: 'hydroSwords', mesh: grp, life: 9.0, tick: 1.0, dmg: qDmg * 1.25, lightHex: 0x45d8ff, lightI: 7 });
+    [0, 0.28, 0.56].forEach((d, i) => after(d, () => addGroundWave(px, py, pz, yaw, 13 + i * 3, 0x45d8ff, TAU, 0.9)));
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU, cx = px + Math.cos(a) * 8, cz = pz + Math.sin(a) * 8; after(0.12 + i * 0.06, () => addColumn(cx, gh(cx, cz), cz, 1.5, 11, 0x1f8fff, 0xe6fdff, 0.95)); }
   } else if (def.id === 'nhamquan') {
-    const tx = G.p.x + fx * 6, tz = G.p.z + fz * 6, ty = getHeight(tx, tz);
+    const tx = px + fx * 6, tz = pz + fz * 6, ty = gh(tx, tz);
     const met = makeGeoMeteor(); met.position.set(tx, ty + 24, tz); scene.add(met);
     addMagicWave(tx, ty, tz, 11.5, 0.9, 0xf5c452);
-    G.burstFields.push({ kind: 'meteor', mesh: met, x: tx, y: ty, z: tz, life: 0.85, dmg: qDmg * 5.2 });
+    G.burstFields.push({ kind: 'meteor', mesh: met, x: tx, y: ty, z: tz, life: 0.85, dmg: qDmg * 5.2, lightHex: 0xffb838, lightI: 14 });
     if (ah.constel >= 2) { G.shieldHp = Math.max(G.shieldHp, ah.maxHp * 0.35); G.shieldColor = 0xf5c452; }
   } else if (def.id === 'thaomien') {
-    const dom = makeDendroSanctuary(11.5); dom.position.set(G.p.x, G.p.y, G.p.z); scene.add(dom);
-    G.burstFields.push({ kind: 'dendroField', mesh: dom, x: G.p.x, y: G.p.y, z: G.p.z, life: 9.0, tick: 1.1, dmg: qDmg * 1.1 });
+    const dom = makeDendroSanctuary(11.5); dom.position.set(px, py, pz); scene.add(dom);
+    G.burstFields.push({ kind: 'dendroField', mesh: dom, x: px, y: py, z: pz, life: 9.0, tick: 1.1, dmg: qDmg * 1.1, lightHex: 0x8dff5a, lightI: 7 });
+    [[5, 8], [9, 13]].forEach(([r, c], i) => after(0.1 + i * 0.25, () => addSpikes(px, py, pz, 0, 0x57c23a, { style: 'vine', layout: 'ring', radius: r, count: c }, 1.3)));
   } else if (def.id === 'phongvu') {
-    const bh = makeWindBlackhole(); bh.position.set(G.p.x + fx * 6, G.p.y + 3.2, G.p.z + fz * 6); scene.add(bh);
-    G.burstFields.push({ kind: 'blackhole', mesh: bh, x: bh.position.x, y: G.p.y, z: bh.position.z, el: 'anemo', life: 7.0, tick: 0.5, dmg: qDmg * 1.0 });
+    const bh = makeWindBlackhole(); bh.position.set(px + fx * 6, py + 3.2, pz + fz * 6); scene.add(bh);
+    G.burstFields.push({ kind: 'blackhole', mesh: bh, x: bh.position.x, y: py, z: bh.position.z, el: 'anemo', life: 7.0, tick: 0.5, dmg: qDmg * 1.0, lightHex: 0x54e0b8, lightI: 8 });
+    addColumn(px + fx * 6, py, pz + fz * 6, 3.4, 16, 0x4fe8c0, 0xffffff, 1.1);
   }
 }
 
@@ -911,6 +985,8 @@ function updateSky(dt) {
   }
   world.water.position.x = G.p.x; world.water.position.z = G.p.z;
   if (skillLight && skillLight.intensity > 0.05) skillLight.intensity *= Math.exp(-dt * 4.5);
+  if (fieldLight) fieldLight.intensity *= Math.exp(-dt * 6.0);
+  if (strikeLight && strikeLight.intensity > 0.05) strikeLight.intensity *= Math.exp(-dt * 7.5);
   const dimK = G.p.burstDimT > 0 ? clamp(G.p.burstDimT / 0.45, 0, 1) * 0.52 : 0;
   sunLight.intensity = (zn === 5 ? 1.15 : lerp(1.72, 0.55, night)) * (1 - dimK); sunLight.color.copy(su.uSunCol.value);
   hemiLight.intensity = (zn === 5 ? 0.68 : lerp(1.05, 0.48, night)) * (1 - dimK * 0.65);
@@ -986,12 +1062,16 @@ function updatePlayer(dt) {
       if (moving) { G.stam = Math.max(0, G.stam - 10 * dt); if (G.stam <= 0) { teleportTo('wp_meadow'); UI.toast('Hết thể lực khi bơi!', 'rare'); } }
     } else if (p.y <= groundY) {
       if (p.plunging) {
-        p.plunging = false; const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
+        p.plunging = false; const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), pHex = ELEMENTS[def.el].hex;
         aoePlayer(p.x, p.z, 8.2, ah.atk * 2.8 * talMult(ah, 'na'), def.el, 13);
-        addMagicWave(p.x, groundY + 0.15, p.z, 9.2, 0.72, ELEMENTS[def.el].hex);
-        addSpikesFX(p.x, groundY, p.z, 6.2, ELEMENTS[def.el].hex, 0.65);
-        flashSkillLight(ELEMENTS[def.el].hex, 7.5);
-        burst(p.x, groundY + 0.6, p.z, ELEMENTS[def.el].hex, 42, 13); G.shake = 0.85; SFX.play('react');
+        addMagicWave(p.x, groundY + 0.15, p.z, 9.2, 0.72, pHex);
+        addGroundWave(p.x, groundY, p.z, G.p.yaw, 10.8, pHex, TAU, 0.75);
+        addDome(p.x, groundY, p.z, 9.0, pHex, 0.8);
+        addSpikesFX(p.x, groundY, p.z, 6.2, pHex, 0.65);
+        flashSkillLight(pHex, 7.5);
+        castLight('strike', pHex, 20, p.x, groundY + 3.5, p.z, 40);
+        camKick({ rumble: 0.95, fov: -6.5, radial: 0.15, aberr: 0.022, flash: [pHex, 0.45], tint: [pHex, 0.22, 0.35], slow: [0.35, 0.16], bloom: 0.48 });
+        burst(p.x, groundY + 0.6, p.z, pHex, 42, 13); G.shake = 0.85; SFX.play('react');
       } else if (!p.grounded && p.vy < -6) {
         addRing(p.x, groundY + 0.08, p.z, 2.8, 0.36, 0xe8f5cf); burst(p.x, groundY + 0.15, p.z, 0xdff2b8, 10, 4.5);
       }
@@ -1118,7 +1198,14 @@ function project(x, y, z) {
   return { x: (projVec.x * 0.5 + 0.5) * innerWidth, y: (-projVec.y * 0.5 + 0.5) * innerHeight };
 }
 
-function updateFX(dt) {
+function updateFX(dt, dtReal = dt) {
+  if (G.delayed && G.delayed.length) {
+    const dStep = lerp(dt, dtReal, 0.68);
+    for (let i = G.delayed.length - 1; i >= 0; i--) {
+      const d = G.delayed[i]; d.t -= dStep;
+      if (d.t <= 0) { G.delayed.splice(i, 1); try { d.fn(); } catch (err) { console.warn(err); } }
+    }
+  }
   world.windmills.forEach((w) => (w.rotation.z -= dt * 0.45));
   world.stCry.rotation.y += dt * 0.8; world.stHalo.rotation.y -= dt * 0.6;
   world.vRing.rotation.z += dt * 0.25;
@@ -1190,6 +1277,7 @@ function updateFX(dt) {
     } else if (f.kind === 'phoenix') {
       f.x += f.vx * dt; f.z += f.vz * dt; f.mesh.position.set(f.x, getHeight(f.x, f.z) + 1.8, f.z);
       if (f.mesh.userData.wL) { const fl = Math.sin(G.t * 14) * 0.45; f.mesh.userData.wL.rotation.z = fl; f.mesh.userData.wR.rotation.z = -fl; }
+      if (f.mesh.userData.flameMat) f.mesh.userData.flameMat.uniforms.uTime.value = G.t;
       burst(f.x, f.mesh.position.y, f.z, 0xffaa38, 4, 6);
       f.tick -= dt; if (f.tick <= 0) { f.tick = 0.3; aoePlayer(f.x, f.z, 6.5, f.dmg, 'pyro', 10); }
     } else if (f.kind === 'blackhole') {
@@ -1206,11 +1294,24 @@ function updateFX(dt) {
         const elT = f.kind === 'pyroField' ? 'pyro' : f.kind === 'dendroField' ? 'dendro' : 'geo';
         aoePlayer(f.x, f.z, f.kind === 'geoPillar' ? 6.5 : 10, f.dmg, elT, 3);
         addRing(f.x, f.y + 0.2, f.z, f.kind === 'geoPillar' ? 6.5 : 10, 0.45, ELEMENTS[elT].hex);
+        if (f.kind === 'pyroField') {
+          const a = rand(0, TAU), rr = rand(2, 8.5), cxp = f.x + Math.cos(a) * rr, czp = f.z + Math.sin(a) * rr, gy = getHeight(cxp, czp);
+          addColumn(cxp, gy, czp, 1.5, 9.5, 0xff3c0a, 0xffe070, 0.9); castLight('strike', 0xff7a2a, 11, cxp, gy + 3, czp, 30); camKick({ rumble: 0.22 });
+        } else if (f.kind === 'dendroField') {
+          const a = rand(0, TAU), rr = rand(1.5, 8), cxp = f.x + Math.cos(a) * rr, czp = f.z + Math.sin(a) * rr;
+          addSpikes(cxp, getHeight(cxp, czp), czp, 0, 0x57c23a, { style: 'vine', layout: 'ring', radius: 2.3, count: 5 }, 0.9);
+        }
       }
     } else if (f.kind === 'cryoLotus') {
       if (f.mesh.userData?.tier1) { f.mesh.userData.tier1.rotation.y += dt * 2.4; f.mesh.userData.tier2.rotation.y -= dt * 3.6; f.mesh.userData.shards && (f.mesh.userData.shards.rotation.y += dt * 2.0); f.mesh.userData.sigil.material.uniforms.uTime.value = G.t; }
       else { f.mesh.rotation.y += dt * 3.5; f.mesh.rotation.z += dt * 1.4; }
-      f.tick -= dt; if (f.tick <= 0) { f.tick = 0.65; aoePlayer(f.x, f.z, 10, f.dmg, 'cryo', 2); burst(f.x + rand(-5, 5), f.y + 5, f.z + rand(-5, 5), 0x82e0ff, 6, 4); }
+      f.tick -= dt; if (f.tick <= 0) {
+        f.tick = 0.65; aoePlayer(f.x, f.z, 10, f.dmg, 'cryo', 2); burst(f.x + rand(-5, 5), f.y + 5, f.z + rand(-5, 5), 0x82e0ff, 6, 4);
+        const tgs = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 13);
+        const tg = tgs.length ? tgs[(Math.random() * tgs.length) | 0] : null;
+        const sx = tg ? tg.x : f.x + rand(-8, 8), sz = tg ? tg.z : f.z + rand(-8, 8), sy = getHeight(sx, sz);
+        addSpikes(sx, sy, sz, 0, 0x9fe8ff, { style: 'ice', layout: 'ring', radius: 2.4, count: 6 }, 0.85); castLight('strike', 0xbff0ff, 11, sx, sy + 3, sz, 28);
+      }
     } else if (f.kind === 'electroRing') {
       if (f.cd > 0) f.cd -= dt;
       f.mesh.position.set(G.p.x, G.p.y + 1.2, G.p.z); f.mesh.rotation.y += dt * 3.5;
@@ -1219,6 +1320,24 @@ function updateFX(dt) {
       f.tick -= dt; if (f.tick <= 0) {
         f.tick = 1.0; const h = G.party[G.activeIdx]; h.hp = Math.min(h.maxHp, h.hp + h.maxHp * 0.04);
         aoePlayer(G.p.x, G.p.z, 5.5, f.dmg, 'hydro', 3);
+        const tgs = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - G.p.x, e.z - G.p.z) < 14);
+        const tg = tgs.length ? tgs[(Math.random() * tgs.length) | 0] : null;
+        const sx = tg ? tg.x : G.p.x + rand(-7, 7), sz = tg ? tg.z : G.p.z + rand(-7, 7);
+        addColumn(sx, getHeight(sx, sz), sz, 1.5, 10, 0x1f8fff, 0xe6fdff, 0.9); addGroundWave(G.p.x, G.p.y, G.p.z, 0, 11, 0x45d8ff, TAU, 0.8);
+      }
+    } else if (f.kind === 'thunder') {
+      const tfx = Math.sin(G.p.yaw), tfz = Math.cos(G.p.yaw);
+      f.x = G.p.x; f.y = G.p.y; f.z = G.p.z; f.mesh.position.set(G.p.x + tfx * 6, G.p.y + 7.2, G.p.z + tfz * 6);
+      f.mesh.material.uniforms.uTime.value = G.t; f.mesh.material.uniforms.uFlick.value *= Math.exp(-dt * 7);
+      f.tick -= dt; if (f.tick <= 0) {
+        f.tick = 0.16 + Math.random() * 0.12;
+        const tgs = G.enemies.filter((e) => !e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 17);
+        const tg = tgs.length && Math.random() < 0.72 ? tgs[(Math.random() * tgs.length) | 0] : null;
+        const a = G.p.yaw + rand(-1.25, 1.25), rr = rand(4.5, 11.5);
+        const sx = tg ? tg.x : f.x + Math.sin(a) * rr, sz = tg ? tg.z : f.z + Math.cos(a) * rr, sy = getHeight(sx, sz);
+        addBoltFX(sx, sy, sz, 15, 0xa855ff, 0.65); addDome(sx, sy, sz, 3.4, 0xb47dff, 0.55);
+        aoePlayer(sx, sz, 4.4, f.dmg, 'electro', 5); castLight('strike', 0xd8b8ff, 20, sx, sy + 5, sz, 42);
+        f.mesh.material.uniforms.uFlick.value = 1; camKick({ rumble: 0.2, flash: [0xe8d8ff, 0.13], aberr: 0.006 });
       }
     } else if (f.kind === 'meteor') {
       f.mesh.position.y = lerp(f.y + 2.5, f.y + 24, clamp(f.life / 0.85, 0, 1));
@@ -1227,7 +1346,19 @@ function updateFX(dt) {
         G.enemies.forEach((e) => { if (!e.dead && Math.hypot(e.x - f.x, e.z - f.z) < 12.5) e.frozen = 3.0; });
         addSpikesFX(f.x, f.y, f.z, 9.2, 0xf5c452, 0.85);
         burst(f.x, f.y + 1.2, f.z, 0xf5c452, 48, 14); addMagicWave(f.x, f.y + 0.2, f.z, 13.5, 0.9, 0xf5c452); G.shake = 1.4; SFX.play('react');
+        // Khoảnh khắc va chạm: vòm xung kích + 2 vòng cọc đá + chớp sáng + camera slow-mo!
+        addDome(f.x, f.y, f.z, 15, 0xffc65a, 1.0); addGroundWave(f.x, f.y, f.z, 0, 18, 0xffd67a, TAU, 1.0);
+        addSpikes(f.x, f.y, f.z, 0, 0xd9a441, { style: 'geo', layout: 'ring', radius: 5.5, count: 10 }, 1.3);
+        addSpikes(f.x, f.y, f.z, 0, 0xd9a441, { style: 'geo', layout: 'ring', radius: 10, count: 16 }, 1.3);
+        castLight('strike', 0xffd27a, 34, f.x, f.y + 5, f.z, 60); skillCam('impact', 'nhamquan', 0xf5c452);
+        triggerBurstFlash(0xf5c452);
       }
+    }
+    if (f.lightHex && f.life > 0 && fieldLight) {
+      const lpY = f.kind === 'meteor' ? f.mesh.position.y : f.y;
+      fieldLight.color.setHex(f.lightHex); fieldLight.distance = 30;
+      fieldLight.position.set(f.x ?? G.p.x, (lpY ?? G.p.y) + 3.2, f.z ?? G.p.z);
+      fieldLight.intensity = (f.lightI || 6) * (0.78 + 0.22 * Math.sin(G.t * 9)) * Math.min(1, f.life / 0.7);
     }
     if (f.life <= 0) scene.remove(f.mesh);
   });
@@ -1260,6 +1391,19 @@ function updateFX(dt) {
       f.mesh.material.uniforms.uTime.value = G.t;
       f.mesh.material.uniforms.uOpacity.value = 1 - u;
       f.mesh.scale.setScalar(0.55 + u * 0.7);
+    } else if (f.kind === 'dome') {
+      const e = 1 - Math.pow(1 - u, 3);
+      f.mesh.scale.setScalar(0.25 + e * 0.95);
+      f.mesh.material.uniforms.uProg.value = u; f.mesh.material.uniforms.uTime.value = G.t;
+    } else if (f.kind === 'eruption') {
+      f.mesh.children.forEach((c) => { const lu = clamp((f.t - c.userData.delay) / 0.18, 0, 1); c.scale.set(1, Math.max(0.001, 1 - Math.pow(1 - lu, 3)), 1); });
+      const fade = u > 0.62 ? 1 - (u - 0.62) / 0.38 : 1;
+      f.mesh.traverse((o) => { const m = o.material; if (m && m.userData && m.userData.baseOp !== undefined) m.opacity = m.userData.baseOp * fade; });
+    } else if (f.kind === 'column') {
+      f.mesh.scale.set(1 + u * 0.35, Math.min(1, f.t / 0.14), 1 + u * 0.35);
+      f.mesh.material.uniforms.uTime.value = G.t; f.mesh.material.uniforms.uProg.value = u;
+    } else if (f.kind === 'wave') {
+      f.mesh.material.uniforms.uProg.value = u; f.mesh.material.uniforms.uTime.value = G.t;
     } else if (f.kind === 'groupFade') {
       f.mesh.traverse((o) => { if (o.material) o.material.opacity = (1 - u); });
     } else if (f.kind === 'groupRing') {
@@ -1304,14 +1448,16 @@ function updateCamera(dt) {
     camera.position.set(Math.sin(a) * 18 + 6, 17 + Math.sin(a * 0.6) * 1.8, 56 + Math.cos(a) * 8);
     camera.lookAt(-14, 6.5, -14); return;
   }
-  const sh = G.shake > 0.02 ? G.shake : 0; if (G.shake > 0) G.shake *= Math.exp(-dt * 8);
+  const sh = (G.shake > 0.02 ? G.shake : 0) + CAM.rumble; if (G.shake > 0) G.shake *= Math.exp(-dt * 8);
   const k = 1 - Math.exp(-dt * 9);
   camFocus.x += (G.p.x - camFocus.x) * k; camFocus.y += (G.p.y + 1.8 - camFocus.y) * k; camFocus.z += (G.p.z - camFocus.z) * k;
-  const effDist = G.p.burstZoomT > 0 ? lerp(camDist, Math.min(camDist, 6.2), Math.sin(clamp(G.p.burstZoomT / 0.85, 0, 1) * Math.PI)) : camDist;
-  const cx = camFocus.x + Math.sin(camYaw) * Math.cos(camPitch) * effDist + rand(-sh, sh);
-  const cz = camFocus.z + Math.cos(camYaw) * Math.cos(camPitch) * effDist + rand(-sh, sh);
-  const cy = Math.max(getWalkHeight(cx, cz) + 1.2, camFocus.y + Math.sin(camPitch) * effDist);
+  const effDist = Math.max(3.8, (G.p.burstZoomT > 0 ? lerp(camDist, Math.min(camDist, 6.2), Math.sin(clamp(G.p.burstZoomT / 0.85, 0, 1) * Math.PI)) : camDist) + CAM.dolly);
+  const effPitch = clamp(camPitch + CAM.pitch, 0.05, 1.3), effYaw = camYaw + CAM.yaw;
+  const cx = camFocus.x + Math.sin(effYaw) * Math.cos(effPitch) * effDist + rand(-sh, sh);
+  const cz = camFocus.z + Math.cos(effYaw) * Math.cos(effPitch) * effDist + rand(-sh, sh);
+  const cy = Math.max(getWalkHeight(cx, cz) + 1.2, camFocus.y + Math.sin(effPitch) * effDist + rand(-sh, sh) * 0.6);
   camera.position.set(cx, cy, cz); camera.lookAt(camFocus.x, camFocus.y + 0.5, camFocus.z);
+  if (CAM.roll) camera.rotateZ(CAM.roll);
   if (sky) sky.position.copy(camera.position);
   // Subtle target lock-on bias
   if (G.lockTarget && !G.lockTarget.dead && G.state === 'play') {
@@ -1319,8 +1465,8 @@ function updateCamera(dt) {
     camYaw = lerpAngle(camYaw, desiredYaw, dt * 3.8);
   }
   // Dynamic FOV kick on Q Burst / dash / glide / sprint!
-  const targetFov = G.p.burstZoomT > 0 ? 58 : G.p.dashT > 0 ? 59 : G.p.gliding ? 56 : (keys.shift && Math.hypot(G.p.vx, G.p.vz) > 9) ? 55 : 50;
-  if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, dt * 6); camera.updateProjectionMatrix(); }
+  const targetFov = (G.p.burstZoomT > 0 ? 58 : G.p.dashT > 0 ? 59 : G.p.gliding ? 56 : (keys.shift && Math.hypot(G.p.vx, G.p.vz) > 9) ? 55 : 50) + CAM.fov;
+  if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, dt * (Math.abs(CAM.fov) > 0.4 ? 16 : 6)); camera.updateProjectionMatrix(); }
   // Project sun for subtle golden screen-space lens flare!
   if (gradingPass && sky) {
     sunProjVec.copy(sky.material.uniforms.uSunDir.value).multiplyScalar(250).add(camera.position).project(camera);
@@ -1352,6 +1498,8 @@ function initThree() {
   world = buildOpenWorld(scene, tex);
   chunkStreamer = createChunkStreamer(scene, tex, world);
   skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
+  fieldLight = new THREE.PointLight(0xffffff, 0, 30); scene.add(fieldLight);
+  strikeLight = new THREE.PointLight(0xffffff, 0, 40); scene.add(strikeLight);
   world.npcs.forEach((n) => { const m = createNpcModel(n.id); m.position.set(n.x, n.y, n.z); scene.add(m); npcMeshes.push(m); });
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
   preloadCoreAvatars();
@@ -1469,6 +1617,7 @@ function frame(now) {
   const raw = (now - last) / 1000, dt0 = Math.min(0.05, Math.max(0.001, raw)); last = now;
   let dt = dt0;
   if (G.hitStop > 0) { G.hitStop -= dt0; dt = dt0 * 0.12; }
+  dt *= camTimeScale(); updateCamFx(dt0);
   G.t += dt; fpsA += raw; fpsC++; fpsT += raw;
   if (fpsT >= 0.45 && G.showFps) { $('#fps').textContent = `${Math.round(fpsC / fpsA)} FPS`; fpsA = fpsC = fpsT = 0; }
   if (G.state === 'play') { updatePlayer(dt); updateEnemies(dt); }
@@ -1476,7 +1625,8 @@ function frame(now) {
     const rad = G.quality === 'low' ? 2 : G.quality === 'ultra' ? 4 : 3;
     chunkStreamer.update(G.p.x, G.p.z, G.t, rad, { flags: G.flags, spawnOuterEnemy: (tp, ex, ez, ck) => spawnEnemyInstance(tp, ex, ez, ck), despawnChunkEnemies });
   }
-  updateSky(dt); updateFX(dt); updateCamera(dt0);
+  updateSky(dt); updateFX(dt, dt0); updateCamera(dt0);
+  applyCamPost(gradingPass, bloomPass, 0.22);
   if (bloomPass.enabled) composer.render(); else renderer.render(scene, camera);
   if (G.state === 'play' || G.state === 'panel' || G.state === 'dialog') UI.updateHUD(camYaw);
   requestAnimationFrame(frame);
