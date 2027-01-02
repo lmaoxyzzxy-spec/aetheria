@@ -10,6 +10,7 @@ import { defaultWishState, grantHero } from './wish.js';
 import { SFX } from './audio.js';
 import { createAnimeTextures, createAnimeSky, bakeSkyEnv } from './toon.js';
 import { SHARED_UNI, createAnimeGradingPass } from './shaders.js';
+import { createChunkStreamer } from './chunks.js';
 import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, VOID, WATER_Y } from './world.js';
 import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures } from './models.js';
 import { resolveElementalReaction } from './combat.js';
@@ -25,6 +26,7 @@ const G = {
   roster: [], party: [], activeIdx: 0, weapons: [], bag: { sweet_flower: 4, mint: 3, sunset_fruit: 2, roast_fowl: 2 },
   qDone: {}, flags: {}, boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
   energyOrbs: [], burstFields: [], dendroCores: [], shards: [],
+  combo: 0, comboT: 0, hitStop: 0, lockTarget: null, mouseLocked: false,
   p: {
     x: 0, y: 7, z: 44, vx: 0, vy: 0, vz: 0, yaw: Math.PI, grounded: true, gliding: false, climbing: false, swimming: false,
     plunging: false, atkAnim: 0, spin: 0, atkCd: 0, invuln: 0, dashT: 0, comboStep: 0, comboT: 0,
@@ -32,7 +34,9 @@ const G = {
   interact: null, shake: 0, zoneId: -1,
 };
 
-let renderer, scene, camera, composer, bloomPass, sky, sunLight, hemiLight, tex, world, envTex;
+let renderer, scene, camera, composer, bloomPass, gradingPass, sky, sunLight, hemiLight, skillLight, tex, world, envTex, chunkStreamer;
+let footDustT = 0, activeLey = null;
+const sunProjVec = new THREE.Vector3();
 const heroMeshMap = new Map();
 let npcMeshes = [];
 let camYaw = 0.22, camPitch = 0.20, camDist = 9.2, camFocus = new THREE.Vector3(0, 8, 44);
@@ -248,6 +252,100 @@ function addFloat(x, y, z, txt, color, cls = '') {
   G.texts.push({ x, y, z, vy: 2.2, life: 0.95, max: 0.95, node: n });
 }
 
+function lockMouse() {
+  try {
+    const cv = $('#gl');
+    if (G.state === 'play' && document.pointerLockElement !== cv && cv.requestPointerLock) {
+      const p = cv.requestPointerLock();
+      if (p && p.catch) p.catch(() => {});
+    }
+  } catch { /* ignore sandbox lock restrictions */ }
+}
+function unlockMouse() {
+  try { if (document.pointerLockElement) document.exitPointerLock(); } catch { /* ignore */ }
+}
+function updateLockUI() {
+  const locked = document.pointerLockElement === $('#gl');
+  G.mouseLocked = locked;
+  const ret = $('#reticle'), lh = $('#lock-hint');
+  if (ret) ret.classList.toggle('hidden', !(locked && G.state === 'play'));
+  if (lh) {
+    lh.classList.toggle('hidden', G.state !== 'play');
+    lh.classList.toggle('free', !locked);
+    lh.textContent = locked ? 'Đã khóa chuột · Ctrl Trái: Mở' : 'Chuột tự do · Ctrl Trái / Click: Khóa';
+  }
+}
+
+function spawnEnemyInstance(type, x, z, chunkKey = null, leyId = null) {
+  const d = ENEMY_DEFS[type]; if (!d) return null;
+  const y = getHeight(x, z);
+  const model = createEnemyModel(type, d.el);
+  model.root.position.set(x, y, z); scene.add(model.root);
+  const hpNode = el('div', 'w-hp', `<div class="w-aura"></div><div class="w-lvl">C.${d.lvl}</div><div class="wb"><i></i></div>` + (d.shield ? '<div class="wsh"><i style="background:#7ce6ff"></i></div>' : ''));
+  hpNode.style.display = 'none'; $('#world-ui').appendChild(hpNode);
+  const e = {
+    type, name: d.name, campId: null, chunkKey, leyId, x, y, z, vx: 0, vz: 0,
+    hp: d.hp, maxHp: d.hp, atk: d.atk, lvl: d.lvl, r: d.r, el: d.el, aura: d.el || null, auraT: d.el ? 999 : 0,
+    shield: d.shield || 0, maxShield: d.shield || 0, shieldEl: d.shieldEl || null, ranged: !!d.ranged,
+    frozen: 0, defShred: 0, burning: 0, electroCharged: 0, dotT: 0, state: 'idle', cd: rand(1.0, 2.2), seed: rand(0, 10), dead: false, model, hpNode,
+  };
+  G.enemies.push(e);
+  return e;
+}
+function despawnChunkEnemies(chunkKey) {
+  for (let i = G.enemies.length - 1; i >= 0; i--) {
+    const e = G.enemies[i];
+    if (e.chunkKey === chunkKey && !e.leyId) {
+      scene.remove(e.model.root); e.hpNode?.remove();
+      if (G.lockTarget === e) G.lockTarget = null;
+      G.enemies.splice(i, 1);
+    }
+  }
+}
+function flashSkillLight(elHex, intensity = 5.5) {
+  if (!skillLight) return;
+  skillLight.color.setHex(elHex);
+  skillLight.intensity = intensity;
+  skillLight.position.set(G.p.x, G.p.y + 1.9, G.p.z);
+}
+function autoFaceNearest(range = 12) {
+  let tgt = G.lockTarget && !G.lockTarget.dead ? G.lockTarget : null;
+  if (!tgt) {
+    let bestD = range;
+    for (const e of G.enemies) {
+      if (e.dead) continue;
+      const d = Math.hypot(e.x - G.p.x, e.z - G.p.z);
+      if (d < bestD) { bestD = d; tgt = e; }
+    }
+  }
+  if (tgt) G.p.yaw = Math.atan2(tgt.x - G.p.x, tgt.z - G.p.z);
+}
+function toggleLockTarget() {
+  if (G.lockTarget && !G.lockTarget.dead) { G.lockTarget = null; UI.toast('Đã tắt khóa mục tiêu', ''); return; }
+  let best = null, bestD = 30;
+  for (const e of G.enemies) {
+    if (e.dead) continue;
+    const d = Math.hypot(e.x - G.p.x, e.z - G.p.z);
+    if (d < bestD) { bestD = d; best = e; }
+  }
+  if (best) { G.lockTarget = best; UI.toast(`Khóa mục tiêu: <b>${best.name}</b>`, 'good'); SFX.play('ui'); }
+  else UI.toast('Không có quái trong tầm 30m', '');
+}
+function triggerLeyLine(ley) {
+  if (ley.active || ley.done) return;
+  ley.active = true; activeLey = ley;
+  UI.toast(`Kích hoạt <b>Hoa Địa Mạch</b>! Hạ 3 quái để nhận kho báu!`, 'gold');
+  SFX.play('react'); addRing(ley.x, ley.y + 0.3, ley.z, 8.5, 0.7, ley.isGold ? 0xffd65c : 0x5cc8ff);
+  const pool = ley.isGold ? ['mitachurl', 'slime_pyro', 'hili_archer'] : ['abyss_mage', 'slime_cryo', 'hilichurl'];
+  ley.rem = 3;
+  pool.forEach((tp, idx) => {
+    const a = (idx / 3) * TAU;
+    const sx = ley.x + Math.cos(a) * 5.2, sz = ley.z + Math.sin(a) * 5.2;
+    spawnEnemyInstance(tp, sx, sz, null, ley.id);
+    burst(sx, getHeight(sx, sz) + 1.2, sz, ley.isGold ? 0xffd65c : 0x5cc8ff, 14, 5);
+  });
+}
+
 /* ----- Spawning & Combat + All 10 Reactions ----- */
 function spawnEnemies() {
   G.enemies.forEach((e) => { scene.remove(e.model.root); e.hpNode?.remove(); });
@@ -273,9 +371,12 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z) {
   if (!e || e.dead) return;
   const ah = G.party[G.activeIdx];
   const inPyroField = G.burstFields.some((f) => f.kind === 'pyroField' && Math.hypot(G.p.x - f.x, G.p.z - f.z) < 9.5);
-  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * (inPyroField ? 1.25 : 1);
+  const comboMult = 1 + Math.min(0.4, G.combo * 0.02);
+  const buff = (G.atkBuffT > 0 ? 1.28 : 1) * (inPyroField ? 1.25 : 1) * comboMult;
   const crit = Math.random() < ah.crit;
   let dmg = rawDmg * buff * (crit ? 1.75 : 1) * (e.defShred > 0 ? 1.4 : 1);
+  G.combo++; G.comboT = 3.8;
+  if (crit) G.hitStop = Math.max(G.hitStop, 0.028);
 
   if (e.shield > 0) {
     const shMult = (elType === 'pyro' && e.shieldEl === 'cryo') ? 2.6 : (elType ? 1.25 : 0.4);
@@ -309,7 +410,7 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z) {
   e.hp -= dmg;
   const color = react.reaction ? react.color : (elType ? ELEMENTS[elType].color : '#ffffff');
   addFloat(e.x + rand(-0.4, 0.4), e.y + (e.type === 'boss' ? 5.5 : 2.1), e.z, `${dmg}`, color, crit ? 'crit' : '');
-  if (react.reaction) { addFloat(e.x, e.y + 2.8, e.z, react.reaction, react.color, 'react'); UI.showReaction(react.reaction, react.color); }
+  if (react.reaction) { addFloat(e.x, e.y + 2.8, e.z, react.reaction, react.color, 'react'); UI.showReaction(react.reaction, react.color); G.hitStop = Math.max(G.hitStop, 0.036); }
   const dx = e.x - sx, dz = e.z - sz, d = Math.hypot(dx, dz) || 1;
   if (e.type !== 'boss') { e.vx += (dx / d) * kb; e.vz += (dz / d) * kb; }
   SFX.play('hit');
@@ -327,6 +428,17 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z) {
         if (ch && ch.sealed) { ch.sealed = false; if (ch.seal) ch.seal.visible = false; UI.toast('Phong ấn Rương Báu đã mở!', 'gold'); SFX.play('orb'); }
       }
     }
+    if (e.leyId && activeLey && e.leyId === activeLey.id) {
+      activeLey.rem = Math.max(0, (activeLey.rem || 1) - 1);
+      if (activeLey.rem === 0) {
+        activeLey.done = true; activeLey.mesh.visible = false; G.flags[activeLey.id] = true;
+        G.primo += 120; G.mora += 1600; addArXp(120);
+        burst(activeLey.x, activeLey.y + 1.8, activeLey.z, 0xffd65c, 36, 9);
+        UI.toast('Hoàn tất <b>Hoa Địa Mạch</b>! +120★, +1600 Mora & +120 AR XP!', 'gold'); SFX.play('wish5');
+        activeLey = null;
+      }
+    }
+    if (G.lockTarget === e) G.lockTarget = null;
     if (e.type === 'boss') {
       G.flags.bossDead = true; G.primo += 640; UI.toast('Hạ gục Cổ Long Dvalos! +640 Nguyên Thạch', 'gold'); SFX.play('wish5');
     }
@@ -364,6 +476,7 @@ function normalAttack() {
     return;
   }
   if (G.p.atkCd > 0 || ah.hp <= 0) return;
+  autoFaceNearest(12);
   if (G.p.comboT <= 0) G.p.comboStep = 0;
   const mult = def.combo[G.p.comboStep % def.combo.length] * talMult(ah, 'na');
   const isFinal = (G.p.comboStep % def.combo.length) === def.combo.length - 1;
@@ -388,6 +501,7 @@ function normalAttack() {
 function chargedAttack() {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
   if (G.stam < 18 || ah.hp <= 0) return;
+  autoFaceNearest(12); flashSkillLight(ELEMENTS[def.el].hex, 4.0);
   G.stam -= 18; G.p.atkCd = 0.55; G.p.atkAnim = 0.3;
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw), hex = ELEMENTS[def.el].hex;
   const dmg = ah.atk * 2.15 * talMult(ah, 'na');
@@ -414,6 +528,7 @@ function chargedAttack() {
 function useSkillE(isHold = false) {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.eCd > 0 || ah.hp <= 0) return;
+  autoFaceNearest(14); flashSkillLight(elH, 6.2);
   ah.eCd = isHold ? def.eHoldCd : def.eCd;
   G.p.atkAnim = 0.28;
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw);
@@ -487,6 +602,7 @@ function useSkillE(isHold = false) {
 function useSkillQ() {
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.qCd > 0 || ah.energy < def.qCost || ah.hp <= 0) return;
+  autoFaceNearest(18); flashSkillLight(elH, 9.5); G.hitStop = 0.045;
   ah.qCd = def.qCd; ah.energy = 0; G.p.invuln = 1.1; G.shake = 0.85;
   const fx = Math.sin(G.p.yaw), fz = Math.cos(G.p.yaw);
   const qDmg = ah.atk * talMult(ah, 'q');
@@ -544,6 +660,7 @@ function getNearestInteract() {
   if (Math.hypot(px - STATUE.x, pz - STATUE.z) < 5.5) return { label: 'Cộng hưởng Đài Thần Phong (Hồi máu & Nâng Thể Lực)', fn: interactStatue };
   for (const wp of world.waypoints) if (!wp.unlocked && Math.hypot(px - wp.x, pz - wp.z) < 5) return { label: `Mở Điểm Dịch Chuyển: ${wp.name}`, fn: () => unlockWaypoint(wp) };
   for (const ch of world.chests) if (!ch.open && Math.hypot(px - ch.x, pz - ch.z) < 4) return { label: ch.sealed ? 'Rương đang bị phong ấn! Hạ quái quanh đây.' : 'Mở Rương Kho Báu', fn: () => openChest(ch) };
+  if (chunkStreamer) for (const l of chunkStreamer.leyLines) if (!l.done && !l.active && Math.hypot(px - l.x, pz - l.z) < 4.8) return { label: `Kích hoạt Hoa Địa Mạch (${l.isGold ? 'Mora & ★' : 'Kinh nghiệm & ★'})`, fn: () => triggerLeyLine(l) };
   for (const pt of world.cookingPots) if (Math.hypot(px - pt.x, pz - pt.z) < 3.6) return { label: 'Nấu ăn tại Nồi Nấu Ăn', fn: () => UI.openPanel('cook') };
   for (const gn of world.gatherNodes) if (!gn.taken && Math.hypot(px - gn.x, pz - gn.z) < 3.2) return { label: `Nhặt ${ITEMS[gn.id].name}`, fn: () => gatherItem(gn) };
   for (const n of world.npcs) if (Math.hypot(px - n.x, pz - n.z) < 4.5) return { label: `Trò chuyện với ${n.name}`, fn: () => talkNpc(n) };
@@ -564,7 +681,7 @@ function unlockWaypoint(wp) {
 }
 function openChest(ch) {
   if (ch.sealed) return UI.toast('Hãy đánh bại quái canh giữ quanh rương trước!', 'rare');
-  ch.open = true; const primo = [20, 40, 80, 160][ch.rar], mora = [300, 600, 1100, 2000][ch.rar];
+  ch.open = true; if (ch.flagId) G.flags[ch.flagId] = true; const primo = [20, 40, 80, 160][ch.rar], mora = [300, 600, 1100, 2000][ch.rar];
   G.primo += primo; G.mora += mora; addArXp(35 + ch.rar * 20);
   if (ch.rar >= 1) {
     const sl = pick(ARTIFACT_SLOTS), set = pick(ART_SETS), star = Math.min(5, ch.rar + 2);
@@ -637,6 +754,10 @@ const UI = createUI({
   G, getWorld: () => world, getHeroDef, switchHero, swapPartySlot, teleportTo,
   levelUpHero, upgradeTalent, equipWeapon, buyShopItem, claimMail, cookItem, useFood,
   questProg, saveGame, applyQuality, setClock, recalcHero,
+  getChunkStats: () => chunkStreamer ? chunkStreamer.getStats() : { totalLoaded: 25 },
+  getLeyLines: () => chunkStreamer ? chunkStreamer.leyLines : [],
+  onPausePlay: unlockMouse,
+  onResumePlay: () => { updateLockUI(); lockMouse(); },
 });
 
 function updateSky(dt) {
@@ -663,7 +784,19 @@ function updateSky(dt) {
   scene.fog.color.lerp(tC.setHex(zn === 5 ? 0x422d5a : sunset > 0.2 ? 0xf2c8a2 : night > 0.3 ? 0x223458 : ZONES[zn].fogHex), dt * 2.5);
   scene.fog.density = lerp(scene.fog.density, ZONES[zn].fogD * 0.56, dt * 2);
   wu.uFogCol.value.copy(scene.fog.color); wu.uFogD.value = scene.fog.density;
-  if (world.grassField) world.grassField.setFog(scene.fog.color, scene.fog.density);
+  if (world.grassField) {
+    world.grassField.update(G.p.x, G.p.z);
+    world.grassField.setFog(scene.fog.color, scene.fog.density);
+    if (wu.uUseLive) {
+      wu.uUseLive.value = 1.0;
+      wu.uInfoTex.value = world.grassField.infoTex;
+      const gc = world.grassField.getCenter();
+      wu.uMapCenter.value.set(gc.x, gc.z);
+      wu.uMapSpan.value = gc.span;
+    }
+  }
+  world.water.position.x = G.p.x; world.water.position.z = G.p.z;
+  if (skillLight && skillLight.intensity > 0.05) skillLight.intensity *= Math.exp(-dt * 4.5);
   sunLight.intensity = zn === 5 ? 1.15 : lerp(1.65, 0.55, night); sunLight.color.copy(su.uSunCol.value);
   hemiLight.intensity = zn === 5 ? 0.68 : lerp(0.86, 0.48, night);
 }
@@ -679,6 +812,7 @@ function updatePlayer(dt) {
   const p = G.p;
   if (G.atkBuffT > 0) G.atkBuffT -= dt;
   G.roster.forEach((h) => { if (h.eCd > 0) h.eCd -= dt; if (h.qCd > 0) h.qCd -= dt; });
+  if (G.comboT > 0) { G.comboT -= dt; if (G.comboT <= 0) G.combo = 0; }
   if (p.atkCd > 0) p.atkCd -= dt; if (p.atkAnim > 0) p.atkAnim -= dt;
   if (p.spin > 0) p.spin -= dt; if (p.invuln > 0) p.invuln -= dt;
   if (p.comboT > 0) p.comboT -= dt; if (p.dashT > 0) p.dashT -= dt;
@@ -718,7 +852,7 @@ function updatePlayer(dt) {
     const speed = p.dashT > 0 ? 22 : p.gliding ? 11.5 : sprinting ? 13.5 : p.swimming ? 6.2 : 8.2;
     p.vx = lerp(p.vx, mx * speed, clamp(dt * (p.gliding ? 4.5 : 11), 0, 1));
     p.vz = lerp(p.vz, mz * speed, clamp(dt * (p.gliding ? 4.5 : 11), 0, 1));
-    p.x = clamp(p.x + p.vx * dt, -142, 142); p.z = clamp(p.z + p.vz * dt, -142, 142);
+    p.x = clamp(p.x + p.vx * dt, -100000, 100000); p.z = clamp(p.z + p.vz * dt, -100000, 100000);
     for (const c of world.colliders) {
       if (p.y >= c.h) continue;
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), minD = c.r + 0.6;
@@ -743,8 +877,12 @@ function updatePlayer(dt) {
       p.y = groundY; p.vy = 0; p.grounded = true; p.gliding = false; p.swimming = false;
     } else { p.grounded = false; p.swimming = false; }
   }
-  if (sprinting && moving) G.stam = Math.max(0, G.stam - 18 * dt);
-  else if (!p.gliding && !p.climbing && !(p.swimming && moving)) G.stam = Math.min(G.maxStam, G.stam + 26 * dt);
+  if (sprinting && moving) {
+    G.stam = Math.max(0, G.stam - 18 * dt);
+    footDustT -= dt;
+    if (footDustT <= 0 && p.grounded && !p.swimming) { footDustT = 0.14; burst(p.x, p.y + 0.15, p.z, 0xe8f5cf, 2, 1.8); }
+  } else if (!p.gliding && !p.climbing && !(p.swimming && moving)) G.stam = Math.min(G.maxStam, G.stam + 26 * dt);
+  if (p.swimming && moving) { footDustT -= dt; if (footDustT <= 0) { footDustT = 0.28; addRing(p.x, WATER_Y + 0.06, p.z, 1.6, 0.5, 0xffffff); } }
   if (moving) p.yaw = lerpAngle(p.yaw, Math.atan2(mx, mz), dt * 12);
 
   world.windOrbs.forEach((o) => {
@@ -997,6 +1135,23 @@ function updateCamera(dt) {
   const cz = camFocus.z + Math.cos(camYaw) * Math.cos(camPitch) * camDist + rand(-sh, sh);
   const cy = Math.max(getWalkHeight(cx, cz) + 1.2, camFocus.y + Math.sin(camPitch) * camDist);
   camera.position.set(cx, cy, cz); camera.lookAt(camFocus.x, camFocus.y + 0.5, camFocus.z);
+  if (sky) sky.position.copy(camera.position);
+  // Subtle target lock-on bias
+  if (G.lockTarget && !G.lockTarget.dead && G.state === 'play') {
+    const desiredYaw = Math.atan2(G.p.x - G.lockTarget.x, G.p.z - G.lockTarget.z);
+    camYaw = lerpAngle(camYaw, desiredYaw, dt * 3.8);
+  }
+  // Dynamic FOV kick on sprint / dash / glide!
+  const targetFov = G.p.dashT > 0 ? 59 : G.p.gliding ? 56 : (keys.shift && Math.hypot(G.p.vx, G.p.vz) > 9) ? 55 : 50;
+  if (Math.abs(camera.fov - targetFov) > 0.05) { camera.fov = lerp(camera.fov, targetFov, dt * 6); camera.updateProjectionMatrix(); }
+  // Project sun for subtle golden screen-space lens flare!
+  if (gradingPass && sky) {
+    sunProjVec.copy(sky.material.uniforms.uSunDir.value).multiplyScalar(250).add(camera.position).project(camera);
+    const inFront = sunProjVec.z > -1 && sunProjVec.z < 1;
+    const vis = inFront && G.clockMode !== 'night' ? clamp(1.0 - Math.hypot(sunProjVec.x, sunProjVec.y) * 0.52, 0, 1) * 0.9 : 0;
+    gradingPass.uniforms.uSunScreen.value.set(sunProjVec.x * 0.5 + 0.5, sunProjVec.y * 0.5 + 0.5);
+    gradingPass.uniforms.uSunVis.value = lerp(gradingPass.uniforms.uSunVis.value, vis, dt * 6);
+  }
   sunLight.position.set(camFocus.x + 48, 74, camFocus.z + 32); sunLight.target.position.set(camFocus.x, camFocus.y, camFocus.z); sunLight.target.updateMatrixWorld();
 }
 
@@ -1007,7 +1162,7 @@ function initThree() {
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.04;
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc2e6fc, 0.0024);
-  camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 520);
+  camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 720);
   sky = createAnimeSky(); scene.add(sky);
   hemiLight = new THREE.HemisphereLight(0xaed8ff, 0x6ba656, 0.86); scene.add(hemiLight);
   sunLight = new THREE.DirectionalLight(0xfff4d6, 1.65); sunLight.castShadow = true;
@@ -1018,12 +1173,15 @@ function initThree() {
   setModelTextures(tex);
   envTex = bakeSkyEnv(renderer, sky); scene.environment = envTex;
   world = buildOpenWorld(scene, tex);
+  chunkStreamer = createChunkStreamer(scene, tex, world);
+  skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
   world.npcs.forEach((n) => { const m = createNpcModel(n.id); m.position.set(n.x, n.y, n.z); scene.add(m); npcMeshes.push(m); });
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.45, 0.96);
   composer.addPass(bloomPass);
-  composer.addPass(createAnimeGradingPass());
+  gradingPass = createAnimeGradingPass();
+  composer.addPass(gradingPass);
   composer.addPass(new OutputPass()); applyQuality();
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); composer.setSize(innerWidth, innerHeight); bloomPass.setSize(innerWidth, innerHeight); });
 }
@@ -1039,9 +1197,18 @@ function keyId(ev) {
 
 function bindEvents() {
   const cv = $('#gl');
+  document.addEventListener('pointerlockchange', updateLockUI);
+  document.addEventListener('pointerlockerror', () => updateLockUI());
   addEventListener('keydown', (ev) => {
+    // Ctrl Trái mở/khóa con trỏ chuột tâm màn hình!
+    if (ev.code === 'ControlLeft' && !ev.repeat && !ev.shiftKey && !ev.altKey && !ev.metaKey && G.state === 'play') {
+      ev.preventDefault();
+      if (document.pointerLockElement === cv) unlockMouse();
+      else lockMouse();
+      return;
+    }
     const k = keyId(ev);
-    if (['space', 'f3', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) ev.preventDefault();
+    if (['space', 'f3', 'tab', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(k)) ev.preventDefault();
     if (ev.repeat) { keys[k] = true; return; }
     keys[k] = true; SFX.init(); SFX.resume();
     if (G.state === 'panel' || G.state === 'dialog') {
@@ -1053,6 +1220,7 @@ function bindEvents() {
     }
     if (G.state !== 'play') return;
     if (k === 'space') handleJumpOrGlide();
+    else if (k === 'tab') toggleLockTarget();
     else if (k === 'shift' && G.stam >= 14 && G.p.grounded && !G.p.gliding) { G.p.dashT = 0.24; G.p.invuln = 0.34; G.stam -= 14; SFX.play('dash'); }
     else if (k === 'e') { eHold.active = true; eHold.t = 0; }
     else if (k === 'q') useSkillQ();
@@ -1069,19 +1237,34 @@ function bindEvents() {
   });
   cv.addEventListener('mousedown', (ev) => {
     SFX.init(); SFX.resume(); if (G.state !== 'play') return;
-    if (ev.button === 0) { mouse.down = true; mouse.holdT = 0; mouse.charged = false; }
+    if (ev.button === 0) {
+      if (document.pointerLockElement !== cv) {
+        lockMouse();
+      }
+      mouse.down = true; mouse.holdT = 0; mouse.charged = false;
+    }
     if (ev.button === 2 || ev.button === 1) { mouse.orbit = true; mouse.lastX = ev.clientX; mouse.lastY = ev.clientY; }
   });
   addEventListener('mouseup', (ev) => {
     if (ev.button === 0) { if (mouse.down && !mouse.charged && G.state === 'play') normalAttack(); mouse.down = false; mouse.holdT = 0; mouse.charged = false; }
     if (ev.button === 2 || ev.button === 1) mouse.orbit = false;
   });
-  cv.addEventListener('mousemove', (ev) => { if (!mouse.orbit) return; camYaw -= (ev.clientX - mouse.lastX) * 0.007; camPitch = clamp(camPitch + (ev.clientY - mouse.lastY) * 0.005, 0.14, 1.15); mouse.lastX = ev.clientX; mouse.lastY = ev.clientY; });
-  cv.addEventListener('wheel', (ev) => { camDist = clamp(camDist + ev.deltaY * 0.015, 6, 26); }, { passive: true });
+  addEventListener('mousemove', (ev) => {
+    if (G.state !== 'play') return;
+    if (document.pointerLockElement === cv) {
+      camYaw -= (ev.movementX || 0) * 0.0028;
+      camPitch = clamp(camPitch + (ev.movementY || 0) * 0.0024, 0.08, 1.16);
+    } else if (mouse.orbit) {
+      camYaw -= (ev.clientX - mouse.lastX) * 0.007;
+      camPitch = clamp(camPitch + (ev.clientY - mouse.lastY) * 0.005, 0.08, 1.16);
+      mouse.lastX = ev.clientX; mouse.lastY = ev.clientY;
+    }
+  });
+  cv.addEventListener('wheel', (ev) => { camDist = clamp(camDist + ev.deltaY * 0.015, 5.5, 26); }, { passive: true });
   cv.addEventListener('contextmenu', (ev) => ev.preventDefault());
 
-  $('#btn-play').onclick = () => { SFX.init(); SFX.resume(); SFX.play('ui'); G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); UI.showZone(0); UI.toast('Bấm <b>F3</b> để quay Cầu Nguyện (có sẵn 10+10 Mối Duyên & 3200★)!', 'gold'); };
-  $('#btn-continue').onclick = () => { SFX.init(); SFX.resume(); if (loadGame()) { G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); } };
+  $('#btn-play').onclick = () => { SFX.init(); SFX.resume(); SFX.play('ui'); G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); UI.showZone(0); updateLockUI(); lockMouse(); UI.toast('Đã khóa chuột tâm · Bấm <b>Ctrl Trái</b> để mở chuột · Đi xa vô tận tự render chunk mới!', 'gold'); };
+  $('#btn-continue').onclick = () => { SFX.init(); SFX.resume(); if (loadGame()) { G.state = 'play'; $('#title').classList.add('hidden'); $('#hud').classList.remove('hidden'); UI.buildPartyBar(); updateLockUI(); lockMouse(); } };
   $('#btn-help').onclick = () => UI.openPanel('help');
   $('#mini-wrap').onclick = () => UI.togglePanel('map');
   document.querySelectorAll('[data-panel]').forEach((b) => (b.onclick = () => UI.togglePanel(b.dataset.panel)));
@@ -1105,11 +1288,17 @@ function bindEvents() {
 
 let last = performance.now(), fpsA = 0, fpsC = 0, fpsT = 0;
 function frame(now) {
-  const raw = (now - last) / 1000, dt = Math.min(0.05, Math.max(0.001, raw)); last = now;
+  const raw = (now - last) / 1000, dt0 = Math.min(0.05, Math.max(0.001, raw)); last = now;
+  let dt = dt0;
+  if (G.hitStop > 0) { G.hitStop -= dt0; dt = dt0 * 0.12; }
   G.t += dt; fpsA += raw; fpsC++; fpsT += raw;
   if (fpsT >= 0.45 && G.showFps) { $('#fps').textContent = `${Math.round(fpsC / fpsA)} FPS`; fpsA = fpsC = fpsT = 0; }
   if (G.state === 'play') { updatePlayer(dt); updateEnemies(dt); }
-  updateSky(dt); updateFX(dt); updateCamera(dt);
+  if (chunkStreamer) {
+    const rad = G.quality === 'low' ? 2 : G.quality === 'ultra' ? 4 : 3;
+    chunkStreamer.update(G.p.x, G.p.z, G.t, rad, { flags: G.flags, spawnOuterEnemy: (tp, ex, ez, ck) => spawnEnemyInstance(tp, ex, ez, ck), despawnChunkEnemies });
+  }
+  updateSky(dt); updateFX(dt); updateCamera(dt0);
   if (bloomPass.enabled) composer.render(); else renderer.render(scene, camera);
   if (G.state === 'play' || G.state === 'panel' || G.state === 'dialog') UI.updateHUD(camYaw);
   requestAnimationFrame(frame);
