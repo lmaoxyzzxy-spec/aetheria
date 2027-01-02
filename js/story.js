@@ -374,10 +374,10 @@ export const STORY_ACTS = [
     chapter: 'HỒI VI · ĐẠI KẾT CỤC',
     title: 'Ngai Vàng Tinh Tú · Phán Quyết Cuối Cùng',
     mood: 'void',
-    objective: 'Đạt Cấp Thế Giới WL 4+ (Lực Chiến ≥ 3.600 CP), tiến vào Vực Hư Không & hạ gục Boss Thức Tỉnh (hạ Boss 2 lần tổng cộng)!',
-    progressText: (G) => `Cấp Thế Giới (WL ${Math.min(4, G.power?.wl || 0)}/4) · Lực Chiến (${Math.min(3600, G.power?.cp || 0)}/3600) · Hạ Boss (${Math.min(2, G.stats?.bossKills || 0)}/2)`,
+    objective: 'Đạt Cấp Thế Giới WL 4+ (Lực Chiến ≥ 3.600 CP), tiến vào Vực Hư Không & hạ gục Cổ Long Dvalos Thức Tỉnh lần cuối (2 lần tổng cộng)!',
+    progressText: (G) => `Cấp Thế Giới (WL ${Math.min(4, G.power?.wl || 0)}/4) · Lực Chiến (${Math.min(3600, G.power?.cp || 0)}/3600) · Hạ Cổ Long Dvalos (${Math.min(2, G.stats?.dvalosKills || 0)}/2)`,
     target: { x: VOID.x, z: VOID.z, label: 'Vực Hư Không · Trận Chiến Cuối Cùng' },
-    checkDone: (G) => (G.power?.wl || 0) >= 4 && (G.power?.cp || 0) >= 3600 && (G.stats?.bossKills || 0) >= 2,
+    checkDone: (G) => (G.power?.wl || 0) >= 4 && (G.power?.cp || 0) >= 3600 && (G.stats?.dvalosKills || 0) >= 2,
     introLines: [
       { speaker: 'Kẻ Dệt Hư Không · Malakor', role: 'Chúa Tể Vết Nứt Tinh Tú', color: '#e08cff', text: 'Hàng trăm trận chiến, tự tay rèn Thần Binh và tinh luyện Tứ Bộ... Cuối cùng ngươi cũng đứng ngang hàng với Tinh Tú! Hãy cho ta xem kết cục mà ngươi lựa chọn!' },
     ],

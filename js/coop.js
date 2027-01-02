@@ -24,6 +24,8 @@ export function createCoopEngine(hooks) {
     onlineMembers = [];
   }
 
+  const escHtml = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+
   function ensureRemote(p) {
     if (!p || !p.userId || p.userId === CLOUD.user?.id) return null;
     let r = remotes.get(p.userId);
@@ -32,7 +34,7 @@ export function createCoopEngine(hooks) {
       const hpNode = el(
         'div',
         'w-coop-tag' + (pvpEnabled ? ' pvp' : ''),
-        `<div class="wc-row"><span class="wc-ar">AR ${p.ar || 1}</span><b>${p.name || 'Bạn bè'}</b><span class="wc-st"></span></div><div class="wc-hp"><i style="width:100%"></i></div>`
+        `<div class="wc-row"><span class="wc-ar">AR ${Math.max(1, Number(p.ar) || 1)}</span><b>${escHtml(p.name || 'Bạn bè')}</b><span class="wc-st"></span></div><div class="wc-hp"><i style="width:100%"></i></div>`
       );
       hooks.worldUiRoot().appendChild(hpNode);
       r = {
@@ -187,6 +189,7 @@ export function createCoopEngine(hooks) {
 
   async function leaveChannel() {
     clearRemotes();
+    pvpEnabled = false;
     if (worldChannel) {
       try { await supabase.removeChannel(worldChannel); } catch { /* ignore */ }
       worldChannel = null;

@@ -220,11 +220,16 @@ export function createChunkStreamer(scene, tex, world) {
       if (ly > WATER_Y + 1.4 && !ctx.flags?.[lid]) {
         const isGold = rng() < 0.5;
         const lg = new THREE.Group(); lg.position.set(lx, ly + 1.6, lz);
-        const orb = new THREE.Mesh(new THREE.OctahedronGeometry(0.95, 1), isGold ? leyGoldM : leyBlueM); lg.add(orb);
-        const ring = new THREE.Mesh(new THREE.TorusGeometry(1.65, 0.08, 6, 28), isGold ? leyGoldM : leyBlueM);
+        const orbGeo = new THREE.OctahedronGeometry(0.95, 1);
+        const ringGeo = new THREE.TorusGeometry(1.65, 0.08, 6, 28);
+        const beamGeo = new THREE.CylinderGeometry(0.14, 0.65, 22, 10, 1, true);
+        const beamMat = new THREE.MeshBasicMaterial({ color: isGold ? 0xffd65c : 0x62d4ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending });
+        const orb = new THREE.Mesh(orbGeo, isGold ? leyGoldM : leyBlueM); lg.add(orb);
+        const ring = new THREE.Mesh(ringGeo, isGold ? leyGoldM : leyBlueM);
         ring.rotation.x = Math.PI / 2; lg.add(ring);
-        const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.65, 22, 10, 1, true), new THREE.MeshBasicMaterial({ color: isGold ? 0xffd65c : 0x62d4ff, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending }));
+        const beam = new THREE.Mesh(beamGeo, beamMat);
         beam.position.y = 10; lg.add(beam);
+        disposables.push(orbGeo, ringGeo, beamGeo, beamMat);
         group.add(lg);
         const ley = { id: lid, x: lx, y: ly, z: lz, isGold, mesh: lg, orb, ring, active: false, done: false, chunkKey: key };
         leyLines.push(ley); chunkLeys.push(ley);

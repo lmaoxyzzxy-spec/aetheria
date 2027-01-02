@@ -441,13 +441,14 @@ export function createUI(api) {
     } else {
       const enhC = G.bag.enhance_crystal || 0;
       const setLine = (h.activeSets || []).map((s) => `<span class="build-pill" style="border-color:${ART_SET_DEFS[s.name]?.color || '#ffe066'};color:${ART_SET_DEFS[s.name]?.color || '#ffe066'}">${s.name} (${s.count}/4): ${s.count >= 4 ? ART_SET_DEFS[s.name]?.p4 : ART_SET_DEFS[s.name]?.p2}</span>`).join(' ');
+      const fmtStat = (st, v) => `+${v}${['crit', 'critDmg', 'er'].includes(st) ? '%' : ''} ${st.toUpperCase()}`;
       const bagArts = G.artBag || [];
       const bagHtml = bagArts.length ? bagArts.slice(0, 24).map((a) => {
         const rc = a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff';
-        const subStr = (a.subs || []).map((s) => `+${s.val} ${s.stat.toUpperCase()}`).join(' · ');
+        const subStr = (a.subs || []).map((s) => fmtStat(s.stat, s.val)).join(' · ');
         return `<div class="item-card" style="border-color:${rc}">
           <b style="color:${rc}">${a.name} (${a.star}★ +${a.enh || 0})</b>
-          <div style="font-size:11px;color:#fff">Chính: +${artifactMainVal(a)} ${a.stat.toUpperCase()}</div>
+          <div style="font-size:11px;color:#fff">Chính: ${fmtStat(a.stat, artifactMainVal(a))}</div>
           <div style="font-size:10px;color:#b8d0f2">${subStr || 'Không dòng phụ'}</div>
           <button class="btn-gold" style="padding:4px 9px;font-size:11px;margin-top:3px" data-eqart="${a.uid}">Trang bị cho ${def.name}</button>
         </div>`;
@@ -460,8 +461,8 @@ export function createUI(api) {
         const a = h.arts[sl.id], rc = a ? (a.star === 5 ? '#ffd45a' : a.star === 4 ? '#c48aff' : '#7cc4ff') : '#5d667e';
         const eMora = a ? 450 + (a.enh || 0) * 320 : 0;
         const canEnh = a && (a.enh || 0) < 20 && G.mora >= eMora && enhC >= 1;
-        const subTxt = a?.subs?.length ? `<div style="font-size:10px;color:#bfd4f8;margin-top:2px">${a.subs.map((s) => `+${s.val} ${s.stat.toUpperCase()}`).join(', ')}</div>` : '';
-        return `<div class="art-box" style="--rc:${rc}">${ico(sl.icon, 'sm')}<b>${a ? `${a.name} (+${a.enh || 0})` : sl.name + ' (Trống)'}</b>${a ? `<div style="font-size:11px">${a.set} · ${a.star}★<br><b>+${artifactMainVal(a)} ${a.stat.toUpperCase()}</b></div>${subTxt}<button class="btn-gold" style="padding:3px 8px;font-size:10.5px;margin-top:5px" data-enhslot="${sl.id}" ${canEnh ? '' : 'disabled'}>${(a.enh || 0) >= 20 ? '+20 MAX' : `Cường hóa (${eMora}M+1 TT)`}</button>` : '<span style="font-size:11px;opacity:.75">Rèn tại [K] hoặc săn Sự Kiện [T]</span>'}</div>`;
+        const subTxt = a?.subs?.length ? `<div style="font-size:10px;color:#bfd4f8;margin-top:2px">${a.subs.map((s) => fmtStat(s.stat, s.val)).join(', ')}</div>` : '';
+        return `<div class="art-box" style="--rc:${rc}">${ico(sl.icon, 'sm')}<b>${a ? `${a.name} (+${a.enh || 0})` : sl.name + ' (Trống)'}</b>${a ? `<div style="font-size:11px">${a.set} · ${a.star}★<br><b>${fmtStat(a.stat, artifactMainVal(a))}</b></div>${subTxt}<button class="btn-gold" style="padding:3px 8px;font-size:10.5px;margin-top:5px" data-enhslot="${sl.id}" ${canEnh ? '' : 'disabled'}>${(a.enh || 0) >= 20 ? '+20 MAX' : `Cường hóa (${eMora}M+1 TT)`}</button>` : '<span style="font-size:11px;opacity:.75">Rèn tại [K] hoặc săn Sự Kiện [T]</span>'}</div>`;
       }).join('')}</div>
       <div style="font-size:12px;font-weight:700;color:var(--gold2);margin:12px 0 6px">🎒 KHO THÁNH DI VẬT (${bagArts.length} món)</div>
       <div class="item-grid">${bagHtml}</div>`;
@@ -549,27 +550,31 @@ export function createUI(api) {
       const actCards = CRAFTED_ACTIVE_SKILLS.map((s) => {
         const has = owned.includes(s.id), lv = lvs[s.id] || 1, eq = G.skills?.active === s.id;
         const ok = !has && G.mora >= s.mora && Object.entries(s.craftMats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const upMora = 900 + lv * 650, upSc = lv >= 3 ? 1 : 0;
+        const canUp = has && lv < 10 && G.mora >= upMora && (G.bag.skill_scroll || 0) >= upSc;
         const mStr = Object.entries(s.craftMats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
         const col = ELEMENTS[s.el].color;
         return `<div class="item-card" style="border-color:${has ? '#ffe066' : col}">
           <b style="color:${col}">${ico(s.el, 'sm')} ${s.name} (${s.star}★${has ? ` · C.${lv}` : ''})</b>
           <div style="font-size:11px;color:#dce6f8">${s.desc}</div>
-          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? 'Đã học · có thể gắn phím [V] & nâng Cấp 10' : `${s.mora} Mora · ${mStr}`}</div>
+          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? `Đã học · Nâng tiếp: ${upMora}M${upSc ? ' + 1 Bí Kíp' : ''}` : `${s.mora} Mora · ${mStr}`}</div>
           <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
-            ${!has ? `<button class="btn-gold" data-crsk="${s.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Kỹ Năng</button>` : `<button class="btn-gold" data-eqsk2="${s.id}" ${eq ? 'disabled' : ''}>${eq ? 'Đang dùng [V]' : 'Gắn phím [V]'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${s.id}" ${lv >= 10 ? 'disabled' : ''}>Nâng C.${lv + 1}</button>`}
+            ${!has ? `<button class="btn-gold" data-crsk="${s.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Kỹ Năng</button>` : `<button class="btn-gold" data-eqsk2="${s.id}" ${eq ? 'disabled' : ''}>${eq ? 'Đang dùng [V]' : 'Gắn phím [V]'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${s.id}" ${canUp ? '' : 'disabled'}>${lv >= 10 ? 'MAX' : `Nâng C.${lv + 1}`}</button>`}
           </div>
         </div>`;
       }).join('');
       const pasCards = CRAFTED_PASSIVE_SKILLS.map((p) => {
         const has = owned.includes(p.id), lv = lvs[p.id] || 1, eq = (G.skills?.passives || []).includes(p.id);
         const ok = !has && G.mora >= p.mora && Object.entries(p.craftMats).every(([k, n]) => (G.bag[k] || 0) >= n);
+        const upMora = 850 + lv * 550, upSc = lv >= 3 ? 1 : 0;
+        const canUp = has && lv < 10 && G.mora >= upMora && (G.bag.skill_scroll || 0) >= upSc;
         const mStr = Object.entries(p.craftMats).map(([k, n]) => `${ITEMS[k]?.name || k} ${G.bag[k] || 0}/${n}`).join(' · ');
         return `<div class="item-card" style="border-color:${has ? '#ffe066' : p.color}">
           <b style="color:${p.color}">✦ ${p.name} (${p.star}★${has ? ` · C.${lv}` : ''})</b>
           <div style="font-size:11px;color:#dce6f8">${p.desc(lv)}</div>
-          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? 'Đã học · tối đa gắn 2 Nội Tại cùng lúc' : `${p.mora} Mora · ${mStr}`}</div>
+          <div style="font-size:10.5px;color:${has ? '#9cf7ab' : ok ? '#9cf7ab' : '#ffa4a4'}">${has ? `Đã học · Nâng tiếp: ${upMora}M${upSc ? ' + 1 Bí Kíp' : ''}` : `${p.mora} Mora · ${mStr}`}</div>
           <div style="display:flex;gap:5px;margin-top:4px;flex-wrap:wrap">
-            ${!has ? `<button class="btn-gold" data-crsk="${p.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Nội Tại</button>` : `<button class="btn-gold" data-togpas2="${p.id}">${eq ? 'Tháo' : 'Gắn Nội Tại'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${p.id}" ${lv >= 10 ? 'disabled' : ''}>Nâng C.${lv + 1}</button>`}
+            ${!has ? `<button class="btn-gold" data-crsk="${p.id}" ${ok ? '' : 'disabled'}>✨ Chế Tạo Nội Tại</button>` : `<button class="btn-gold" data-togpas2="${p.id}">${eq ? 'Tháo' : 'Gắn Nội Tại'}</button><button class="btn-gold" style="background:#8cf7e0;color:#05241c" data-upsk2="${p.id}" ${canUp ? '' : 'disabled'}>${lv >= 10 ? 'MAX' : `Nâng C.${lv + 1}`}</button>`}
           </div>
         </div>`;
       }).join('');
@@ -731,7 +736,9 @@ export function createUI(api) {
     const doPull = (n) => {
       const out = executeWish(G, wishTab, n);
       if (out.error) return toast(out.error, 'rare');
-      G.roster.forEach(recalcHero); saveGame(); buildPartyBar();
+      api.ensurePartyMeshes?.();
+      api.refreshPowerAndScaleWorld ? api.refreshPowerAndScaleWorld(true) : G.roster.forEach(recalcHero);
+      saveGame(true); buildPartyBar();
       showWishReveal(out.results);
     };
     const b1 = $('#w-x1'); if (b1) b1.onclick = () => doPull(1);

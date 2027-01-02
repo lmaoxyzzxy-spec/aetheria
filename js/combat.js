@@ -44,7 +44,7 @@ export function resolveElementalReaction(target, incomingEl, baseDmg, ctx) {
       mult = 1.2 * reactBonus; reaction = 'ĐÓNG BĂNG!'; color = '#a8f0ff'; target.frozen = 3.5; target.aura = null;
       ctx.aoeBurst(target.x, target.y + 1.2, target.z, 0x9cf0ff, 20, 4.0);
     } else if (pair === 'electro+hydro') {
-      mult = 1.3 * reactBonus; reaction = 'ĐIỆN CẢM!'; color = '#b894ff'; target.electroCharged = 4.0;
+      mult = 1.3 * reactBonus; reaction = 'ĐIỆN CẢM!'; color = '#b894ff'; target.electroCharged = 4.0; target.aura = null;
       ctx.aoeDamage(target.x, target.z, 6.0, baseDmg * 0.55 * reactBonus, 'electro', 3);
       ctx.aoeBurst(target.x, target.y + 1.2, target.z, 0xc48aff, 20, 5.2);
     } else if (pair === 'dendro+hydro') {

@@ -65,6 +65,8 @@ function prob4(b, nextPull) {
   return Math.min(1.0, b.base4 + (nextPull - b.soft4 + 1) * 0.51);
 }
 
+const mkWp = (wd) => ({ ...wd, uid: `wp_${Date.now().toString(36)}_${Math.floor(Math.random() * 99999)}`, lvl: 1, refine: 1 });
+
 export function grantHero(G, heroId) {
   const def = HERO_DEFS.find((d) => d.id === heroId);
   let hero = G.roster.find((h) => h.id === heroId);
@@ -72,12 +74,14 @@ export function grantHero(G, heroId) {
   if (!hero) {
     isNew = true;
     const wDef = WEAPON_POOL.find((w) => w.star === 3 && w.type === def.wType);
+    const wInst = mkWp(wDef);
     hero = {
       id: def.id, lvl: 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef,
       crit: 0.12, energy: def.qCost, eCd: 0, qCd: 0, constel: 0,
-      talents: { na: 1, e: 1, q: 1 }, weapon: { ...wDef }, arts: {},
+      talents: { na: 1, e: 1, q: 1 }, weapon: wInst, arts: {}, loadouts: [null, null, null],
     };
     G.roster.push(hero);
+    if (G.party.length < 4) G.party.push(hero);
   } else {
     if (hero.constel < 6) {
       hero.constel++; constelUp = true;
@@ -139,14 +143,14 @@ export function executeWish(G, bannerId, count) {
           const off = WEAPON_POOL.filter((w) => w.star === 5 && !b.featured5.includes(w.id));
           wpId = pick(off).id;
         }
-        const wp = { ...WEAPON_POOL.find((w) => w.id === wpId) };
+        const wp = mkWp(WEAPON_POOL.find((w) => w.id === wpId));
         G.weapons.push(wp); ws.starglitter += 10;
         item = { star: 5, name: wp.name, icon: wp.type, kind: 'Vũ khí 5★', badge: wp.id === st.pathTarget ? 'ĐỊNH QUỸ' : '+10 Tinh Huy', wp };
       } else {
         // Standard
         if (Math.random() < 0.5) item = grantHero(G, pick(HERO_DEFS.filter((h) => h.star === 5)).id);
         else {
-          const wp = { ...pick(WEAPON_POOL.filter((w) => w.star === 5)) };
+          const wp = mkWp(pick(WEAPON_POOL.filter((w) => w.star === 5)));
           G.weapons.push(wp); ws.starglitter += 10;
           item = { star: 5, name: wp.name, icon: wp.type, kind: 'Vũ khí 5★', badge: '+10 Tinh Huy', wp };
         }
@@ -160,12 +164,12 @@ export function executeWish(G, bannerId, count) {
         else {
           st.g4 = true;
           if (Math.random() < 0.5) item = grantHero(G, pick(HERO_DEFS.filter((h) => h.star === 4 && !b.featured4.includes(h.id))).id);
-          else { const wp = { ...pick(WEAPON_POOL.filter((w) => w.star === 4)) }; G.weapons.push(wp); ws.starglitter += 2; item = { star: 4, name: wp.name, icon: wp.type, kind: 'Vũ khí 4★', badge: '+2 Tinh Huy', wp }; }
+          else { const wp = mkWp(pick(WEAPON_POOL.filter((w) => w.star === 4))); G.weapons.push(wp); ws.starglitter += 2; item = { star: 4, name: wp.name, icon: wp.type, kind: 'Vũ khí 4★', badge: '+2 Tinh Huy', wp }; }
         }
       } else {
         if (Math.random() < 0.65 || b.group === 'weapon') {
           const pool4 = b.group === 'weapon' ? WEAPON_POOL.filter((w) => w.star === 4 && (st.g4 || b.featured4.includes(w.id))) : WEAPON_POOL.filter((w) => w.star === 4);
-          const wp = { ...pick(pool4) }; G.weapons.push(wp); ws.starglitter += 2;
+          const wp = mkWp(pick(pool4)); G.weapons.push(wp); ws.starglitter += 2;
           item = { star: 4, name: wp.name, icon: wp.type, kind: 'Vũ khí 4★', badge: '+2 Tinh Huy', wp };
           st.g4 = false;
         } else {
@@ -173,7 +177,7 @@ export function executeWish(G, bannerId, count) {
         }
       }
     } else {
-      const wp = { ...pick(WEAPON_POOL.filter((w) => w.star === 3)) };
+      const wp = mkWp(pick(WEAPON_POOL.filter((w) => w.star === 3)));
       G.weapons.push(wp); ws.stardust += 15;
       item = { star: 3, name: wp.name, icon: wp.type, kind: 'Vũ khí 3★', badge: '+15 Tinh Trần', wp };
     }

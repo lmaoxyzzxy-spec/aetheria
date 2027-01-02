@@ -41,6 +41,32 @@ import {
 import { WORLD_EVENTS, EVENT_MILESTONES, EVENT_SHOP, defaultEventsState } from './events.js';
 
 const getHeroDef = (id) => HERO_DEFS.find((d) => d.id === id) || HERO_DEFS[0];
+const mkWeaponInst = (wd, lvl = 1, refine = 1, uid = null) => ({
+  ...wd,
+  uid: uid || `wp_${Date.now().toString(36)}_${Math.floor(Math.random() * 99999)}`,
+  lvl: lvl || 1,
+  refine: refine || 1,
+});
+function disposeObj(obj) {
+  if (!obj) return;
+  obj.traverse?.((o) => {
+    if (o.geometry?.dispose) o.geometry.dispose();
+    if (Array.isArray(o.material)) o.material.forEach((m) => m?.dispose?.());
+    else if (o.material?.dispose) o.material.dispose();
+  });
+}
+function movePlayerSafe(dx, dz) {
+  let nx = clamp(G.p.x + dx, -100000, 100000);
+  let nz = clamp(G.p.z + dz, -100000, 100000);
+  for (const c of world.colliders) {
+    if (G.p.y >= c.h) continue;
+    const ox = nx - c.x, oz = nz - c.z, d = Math.hypot(ox, oz), minD = c.r + 0.65;
+    if (d < minD && d > 0.001) { nx = c.x + (ox / d) * minD; nz = c.z + (oz / d) * minD; }
+  }
+  G.p.x = nx; G.p.z = nz;
+  const gy = getWalkHeight(nx, nz);
+  if (G.p.grounded || G.p.y < gy) G.p.y = gy;
+}
 
 const G = {
   state: 'loading', t: 0, clockMode: 'day', clockTime: 0.25, quality: 'high', drs: true, bloomOn: true, showFps: false, guideOn: true,
@@ -49,7 +75,7 @@ const G = {
   maxStam: 100, stam: 100, atkBuffT: 0, critBuffT: 0, emBuffT: 0, counterBoostT: 0, shieldHp: 0, shieldColor: 0xf5c452, kills: 0,
   roster: [], party: [], activeIdx: 0, weapons: [], bag: {}, artBag: [],
   skills: defaultSkillsState(), events: defaultEventsState(),
-  stats: { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0 },
+  stats: { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 },
   power: { cp: 480, wl: 0, scaleLvlAdd: 0, hpMult: 1, atkMult: 1, rewardMult: 1 },
   qDone: {}, flags: {}, story: defaultStoryState(), boss: null, enemies: [], projs: [], parts: [], fx: [], texts: [],
   energyOrbs: [], burstFields: [], dendroCores: [], shards: [],
@@ -122,11 +148,11 @@ function initParty() {
   G.artBag = [];
   G.skills = defaultSkillsState();
   G.events = defaultEventsState();
-  G.stats = { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0 };
+  G.stats = { craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 };
   G.primo = 0; G.mora = 0; G.ar = 1; G.arXp = 0; G.orbsTaken = 0; G.maxStam = 100; G.stam = 100; G.kills = 0;
   G.atkBuffT = 0; G.critBuffT = 0; G.emBuffT = 0;
   G.qDone = {}; G.flags = {}; G.wish = defaultWishState(); G.story = defaultStoryState();
-  const dull = { ...WEAPON_POOL.find((w) => w.id === 'w_dull_1'), lvl: 1, refine: 1 };
+  const dull = mkWeaponInst(WEAPON_POOL.find((w) => w.id === 'w_dull_1'), 1, 1);
   const d = getHeroDef('traveler');
   G.roster = [{
     id: d.id, lvl: 1, hp: d.baseHp, maxHp: d.baseHp, atk: d.baseAtk, def: d.baseDef, crit: 0.12,
@@ -218,7 +244,8 @@ function recruitStoryHero(heroId) {
   const wDef = WEAPON_POOL.find((w) => w.star === 3 && w.type === def.wType) || WEAPON_POOL[0];
   const h = {
     id: def.id, lvl: 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef, crit: 0.12,
-    energy: def.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 }, weapon: { ...wDef }, arts: {},
+    energy: def.qCost, eCd: 0, qCd: 0, constel: 0, talents: { na: 1, e: 1, q: 1 },
+    weapon: mkWeaponInst(wDef, 1, 1), arts: {}, loadouts: [null, null, null],
   };
   recalcHero(h); h.hp = h.maxHp;
   G.roster.push(h);
@@ -237,7 +264,7 @@ function applyStoryRewards(rw) {
   if (rw.items) Object.entries(rw.items).forEach(([k, n]) => { G.bag[k] = (G.bag[k] || 0) + n; });
   if (rw.weaponId) {
     const wd = WEAPON_POOL.find((w) => w.id === rw.weaponId);
-    if (wd) { G.weapons.push({ ...wd, lvl: 1, refine: 1 }); UI.toast(`Nhận vũ khí cốt truyện: <b>${wd.name} (${wd.star}★)</b>!`, 'gold'); }
+    if (wd) { G.weapons.push(mkWeaponInst(wd, 1, 1)); UI.toast(`Nhận vũ khí cốt truyện: <b>${wd.name} (${wd.star}★)</b>!`, 'gold'); }
   }
   if (rw.artReward) {
     const art = rollArtifact(rw.artReward.set || pick(ART_SETS), rw.artReward.slot || pick(ARTIFACT_SLOTS).id, rw.artReward.star || 4);
@@ -353,6 +380,7 @@ function swapPartySlot(slotIdx, heroId) {
   }
   heroMeshMap.forEach((m) => (m.root.visible = false));
   activeMesh().root.visible = true;
+  refreshPowerAndScaleWorld(true);
   UI.buildPartyBar(); UI.toast(`Đã xếp <b>${getHeroDef(heroId).name}</b> vào vị trí #${slotIdx + 1}!`, 'good');
   saveGame();
 }
@@ -380,7 +408,9 @@ function upgradeTalent(heroId, k) {
   UI.toast(`Nâng Thiên phú ${k.toUpperCase()} lên <b>Cấp ${lv + 1}</b>!`, 'good'); SFX.play('heal'); checkQuests(); saveGame();
 }
 function equipWeapon(heroId, wp) {
-  const h = G.roster.find((x) => x.id === heroId); if (!h || !wp) return;
+  const h = G.roster.find((x) => x.id === heroId); if (!h || !wp || h.weapon === wp) return;
+  if (h.weapon && !G.weapons.includes(h.weapon)) G.weapons.push(h.weapon);
+  if (!G.weapons.includes(wp)) G.weapons.push(wp);
   h.weapon = wp; refreshPowerAndScaleWorld(true); SFX.play('ui'); checkQuests(); saveGame();
 }
 function enhanceWeapon(wp) {
@@ -409,7 +439,7 @@ function craftWeapon(wpId) {
   if (G.mora < r.mora || !Object.entries(r.mats).every(([k, n]) => (G.bag[k] || 0) >= n)) return;
   G.mora -= r.mora;
   Object.entries(r.mats).forEach(([k, n]) => (G.bag[k] -= n));
-  const crafted = { ...wd, lvl: 1, refine: 1 };
+  const crafted = mkWeaponInst(wd, 1, 1);
   G.weapons.unshift(crafted);
   G.stats.craftedCount = (G.stats.craftedCount || 0) + 1;
   UI.toast(`⚒ Rèn thành công <b>${crafted.name} (${crafted.star}★)</b>!`, 'gold'); SFX.play(crafted.star >= 5 ? 'wish5' : 'chest');
@@ -567,8 +597,8 @@ function buyShopItem(id) {
   if (it.give?.intertwined) G.wish.intertwined += it.give.intertwined;
   if (it.give?.acquaint) G.wish.acquaint += it.give.acquaint;
   if (it.give?.mora) G.mora += it.give.mora;
-  if (it.heroId) { grantHero(G, it.heroId); G.roster.forEach(recalcHero); }
-  if (it.wpId) G.weapons.push({ ...WEAPON_POOL.find((w) => w.id === it.wpId) });
+  if (it.heroId) { grantHero(G, it.heroId); G.party.forEach((h) => ensureHeroMesh(h.id)); refreshPowerAndScaleWorld(true); UI.buildPartyBar(); }
+  if (it.wpId) G.weapons.push(mkWeaponInst(WEAPON_POOL.find((w) => w.id === it.wpId), 1, 1));
   UI.toast(`Đã đổi: <b>${it.name}</b>!`, 'gold'); SFX.play('chest'); saveGame();
 }
 function claimMail() {
@@ -838,6 +868,9 @@ function setBlocking(on) {
 function applyPlayerStun(dur = 1.35, reason = 'BỊ CHOÁNG!') {
   G.p.stunT = Math.max(G.p.stunT, dur);
   G.p.blocking = false;
+  G.p.gliding = false;
+  G.p.climbing = false;
+  G.p.plunging = false;
   G.p.poise = 0;
   G.p.atkAnim = 0;
   G.p.spin = 0;
@@ -909,7 +942,7 @@ function spawnEnemies() {
   });
 }
 
-function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = false) {
+function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = false, allowReaction = true) {
   if (!e || e.dead) return;
   const ah = G.party[G.activeIdx];
   const inPyroField = G.burstFields.some((f) => f.kind === 'pyroField' && Math.hypot(G.p.x - f.x, G.p.z - f.z) < 9.5);
@@ -951,13 +984,13 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
     });
   }
 
-  const react = resolveElementalReaction(e, elType, dmg, {
+  const react = allowReaction ? resolveElementalReaction(e, elType, dmg, {
     em: ah.em || 0, reactMult: ah.reactMult || 1,
-    aoeDamage: (ax, az, r, d, el2, k) => G.enemies.forEach((o) => { if (o !== e && !o.dead && Math.hypot(o.x - ax, o.z - az) < r) damageEnemy(o, d, el2, k, ax, az); }),
+    aoeDamage: (ax, az, r, d, el2, k) => G.enemies.forEach((o) => { if (o !== e && !o.dead && Math.hypot(o.x - ax, o.z - az) < r) damageEnemy(o, d, el2, k, ax, az, false, false); }),
     aoeBurst: (ax, ay, az, hex, n, r) => { burst(ax, ay, az, hex, n, 7); addRing(ax, ay - 1, az, r, 0.45, hex); },
     spawnDendroCore, spawnShard,
     shake: (s) => (G.shake = Math.max(G.shake, s)),
-  });
+  }) : { dmg: Math.round(dmg), reaction: null, color: elType ? ELEMENTS[elType].color : '#ffffff' };
   dmg = Math.round(react.dmg);
   e.hp -= dmg;
   if (ah.lifesteal > 0 && ah.hp > 0 && ah.hp < ah.maxHp) {
@@ -993,8 +1026,8 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
 
   if (e.hp <= 0) {
     e.dead = true; scene.remove(e.model.root); e.hpNode?.remove();
-    if (e.iceCage) { scene.remove(e.iceCage); e.iceCage = null; }
-    if (e.stunHalo) { scene.remove(e.stunHalo); e.stunHalo = null; }
+    if (e.iceCage) { scene.remove(e.iceCage); disposeObj(e.iceCage); e.iceCage = null; }
+    if (e.stunHalo) { scene.remove(e.stunHalo); disposeObj(e.stunHalo); e.stunHalo = null; }
     burst(e.x, e.y + 1.2, e.z, e.el ? ELEMENTS[e.el].hex : 0xffe082, 22, 6);
     const ed = ENEMY_DEFS[e.type];
     const treasLv = getPassiveLevel(G, 'ps_treasure');
@@ -1031,7 +1064,7 @@ function damageEnemy(e, rawDmg, elType, kb = 4, sx = G.p.x, sz = G.p.z, heavy = 
     }
     if (G.lockTarget === e) G.lockTarget = null;
     if (e.type === 'boss') {
-      G.flags.bossDead = true; G.stats.bossKills = (G.stats.bossKills || 0) + 1; G.primo += 640;
+      G.flags.bossDead = true; G.stats.bossKills = (G.stats.bossKills || 0) + 1; G.stats.dvalosKills = (G.stats.dvalosKills || 0) + 1; G.primo += 640;
       bossRespawnT = 45;
       UI.toast('🐉 Hạ gục Cổ Long Dvalos! +640★, +Lõi Cổ Long &amp; TDV 5★ (Boss hồi sinh sau 45s)!', 'gold'); SFX.play('wish5');
     }
@@ -1076,7 +1109,7 @@ function triggerElectroRingProc() {
 }
 
 function normalAttack() {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
   G.p.blocking = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
   if (!G.p.grounded && !G.p.swimming && G.p.y - getWalkHeight(G.p.x, G.p.z) > 2.2) {
@@ -1128,7 +1161,7 @@ function normalAttack() {
 }
 
 function chargedAttack() {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
   G.p.blocking = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id);
   if (G.stam < 18 || ah.hp <= 0) return;
@@ -1154,7 +1187,7 @@ function chargedAttack() {
     addSpikesFX(G.p.x + fx * 4.5, G.p.y, G.p.z + fz * 4.5, 4.8, hex, 0.55);
     burst(G.p.x + fx * 4.5, G.p.y + 1.0, G.p.z + fz * 4.5, hex, 30, 10);
   } else {
-    G.p.x += fx * 2.6; G.p.z += fz * 2.6;
+    movePlayerSafe(fx * 2.6, fz * 2.6);
     aoePlayer(G.p.x, G.p.z, 5.4, dmg, def.el, 10, true);
     addSlashArc(G.p.x, G.p.y + 1.15, G.p.z, G.p.yaw, 1.4, 5.6, 0.34, hex, -Math.PI / 2, 0, 4.8);
     addSlashArc(G.p.x, G.p.y + 1.45, G.p.z, G.p.yaw + 1.1, 1.2, 4.8, 0.30, 0xffffff, -Math.PI / 2 + 0.35, 0.4, 3.6);
@@ -1164,7 +1197,7 @@ function chargedAttack() {
 
 /* ----- Kỹ Năng E: Nhấn Nhanh vs Giữ Lâu — 8 tướng, mỗi người một phong cách + ánh sáng + camera riêng! ----- */
 function useSkillE(isHold = false) {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
   G.p.blocking = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.eCd > 0 || ah.hp <= 0) return;
@@ -1294,7 +1327,7 @@ function useSkillE(isHold = false) {
 
 /* ----- Kỹ Năng Nộ Q: Tồn tại ngoài sân — mỗi tướng 1 màn trình diễn điện ảnh riêng (ánh sáng + camera + hậu kỳ!) ----- */
 function useSkillQ() {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
   G.p.blocking = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   if (ah.qCd > 0 || ah.energy < def.qCost || ah.hp <= 0) return;
@@ -1367,7 +1400,7 @@ function useSkillQ() {
 
 /* ----- THI TRIỂN 8 KỸ NĂNG CHỦ ĐỘNG CHẾ TẠO (Phím V / #btn-v) VỚI VFX 3D RIÊNG BIỆT! ----- */
 function useCraftedSkill() {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.p.swimming || G.p.climbing) return;
   const skId = G.skills?.active;
   if (!skId) { UI.toast('Chưa gắn Kỹ Năng Chế Tạo [V]! Nhấn <b>[K]</b> mở Lò Rèn -> Chế Tạo Kỹ Năng!', 'rare'); return; }
   if ((G.skills.activeCd || 0) > 0) return;
@@ -1404,7 +1437,7 @@ function useCraftedSkill() {
     }
     addGroundWave(px, py, pz, yaw, 12, 0xff6a2a, TAU, 0.8);
   } else if (skId === 'sk_electro_cut') {
-    G.p.x += fx * 4.5; G.p.z += fz * 4.5;
+    movePlayerSafe(fx * 4.5, fz * 4.5);
     addSlashArc(G.p.x, G.p.y + 1.25, G.p.z, yaw, 1.6, 8.2, 0.42, 0xc48aff, -Math.PI / 2, 0.45, 5.2);
     addSlashArc(G.p.x, G.p.y + 1.35, G.p.z, yaw, 1.6, 8.2, 0.42, 0xffffff, -Math.PI / 2, -0.45, 5.2);
     addBoltFX(G.p.x, G.p.y, G.p.z, 24, 0xc48aff, 0.65);
@@ -1459,14 +1492,14 @@ function useCraftedSkill() {
 /* ----- HỆ THỐNG SỰ KIỆN THẾ GIỚI 3D KIẾM ĐỒ (Phím T) ----- */
 function cleanupLiveEventVisuals() {
   if (!liveEvent) return;
-  if (liveEvent.ringMesh) scene.remove(liveEvent.ringMesh);
-  (liveEvent.caches || []).forEach((c) => { if (c.mesh) scene.remove(c.mesh); });
+  if (liveEvent.ringMesh) { scene.remove(liveEvent.ringMesh); disposeObj(liveEvent.ringMesh); }
+  (liveEvent.caches || []).forEach((c) => { if (c.mesh) { scene.remove(c.mesh); disposeObj(c.mesh); } });
   for (let i = G.enemies.length - 1; i >= 0; i--) {
     if (G.enemies[i].eventId === liveEvent.uid) {
       const e = G.enemies[i];
       scene.remove(e.model.root); e.hpNode?.remove();
-      if (e.iceCage) scene.remove(e.iceCage);
-      if (e.stunHalo) scene.remove(e.stunHalo);
+      if (e.iceCage) { scene.remove(e.iceCage); disposeObj(e.iceCage); }
+      if (e.stunHalo) { scene.remove(e.stunHalo); disposeObj(e.stunHalo); }
       G.enemies.splice(i, 1);
     }
   }
@@ -1594,6 +1627,10 @@ function notifyEventProgress(kind) {
 
 function updateLiveEvent(dt) {
   if (!liveEvent) return;
+  if (Math.hypot(G.p.x - liveEvent.cx, G.p.z - liveEvent.cz) > 75) {
+    finishLiveEvent(false, 'Bạn đã rời khỏi khu vực Sự Kiện!');
+    return;
+  }
   if (liveEvent.ringMesh?.material?.uniforms?.uTime) liveEvent.ringMesh.material.uniforms.uTime.value = G.t;
   if (liveEvent.def.duration) {
     liveEvent.timer -= dt;
@@ -1854,8 +1891,8 @@ function updateQuestGuide(dt) {
     const behind = guideProjVec.z > 1;
     let sx = (guideProjVec.x * 0.5 + 0.5) * innerWidth;
     let sy = (-guideProjVec.y * 0.5 + 0.5) * innerHeight;
-    if (behind) { sx = innerWidth - sx; sy = innerHeight - 90; }
-    const padX = 76, padTop = 76, padBot = 98;
+    if (behind) { sx = innerWidth - sx; sy = innerHeight - 152; }
+    const padX = 76, padTop = 76, padBot = 148;
     const clamped = behind || sx < padX || sx > innerWidth - padX || sy < padTop || sy > innerHeight - padBot;
     sx = clamp(sx, padX, innerWidth - padX);
     sy = clamp(sy, padTop, innerHeight - padBot);
@@ -1930,7 +1967,11 @@ function buildSaveSnapshot() {
     orbs: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.orbs || []) : world.windOrbs.map((o) => o.taken),
     chests: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.chests || []) : world.chests.map((c) => c.open),
     seelies: CLOUD.isGuest ? (CLOUD.myWorld?.world_state?.seelies || []) : (world.seelies || []).map((s) => s.done),
-    roster: G.roster.map((h) => ({ id: h.id, lvl: h.lvl, constel: h.constel, talents: h.talents, arts: h.arts, loadouts: h.loadouts || [null, null, null], wId: h.weapon.id, wLvl: h.weapon.lvl || 1, wRef: h.weapon.refine || 1 })),
+    roster: G.roster.map((h) => ({
+      id: h.id, lvl: h.lvl, constel: h.constel, talents: h.talents, arts: h.arts,
+      loadouts: h.loadouts || [null, null, null],
+      wId: h.weapon.id, wUid: h.weapon.uid || null, wLvl: h.weapon.lvl || 1, wRef: h.weapon.refine || 1,
+    })),
     partyIds: G.party.map((h) => h.id),
     weapons: G.weapons,
   };
@@ -1999,22 +2040,29 @@ function applyAccountData(bundle) {
     G.artBag = Array.isArray(d.artBag) ? d.artBag.map((a) => ({ ...a })) : [];
     G.skills = Object.assign(defaultSkillsState(), d.skills || {});
     G.events = Object.assign(defaultEventsState(), d.events || {});
-    G.stats = Object.assign({ craftedCount: 0, parries: 0, reactions: 0, bossKills: 0 }, d.stats || {});
+    G.stats = Object.assign({ craftedCount: 0, parries: 0, reactions: 0, bossKills: 0, dvalosKills: 0 }, d.stats || {});
     G.qDone = d.qDone || {}; G.flags = d.flags || {};
     G.wish = Object.assign(defaultWishState(), d.wish || {});
     G.story = Object.assign(defaultStoryState(prof?.display_name || 'Lữ Khách'), d.story || {});
-    G.weapons = Array.isArray(d.weapons) ? d.weapons.map((w) => ({ lvl: 1, refine: 1, ...w })) : [];
+    G.weapons = Array.isArray(d.weapons) ? d.weapons.map((w) => mkWeaponInst(w, w.lvl || 1, w.refine || 1, w.uid)) : [];
     if (Array.isArray(d.roster) && d.roster.length) {
       G.roster = d.roster.map((sr) => {
         const def = getHeroDef(sr.id);
-        const wp = G.weapons.find((w) => w.id === sr.wId)
-          || WEAPON_POOL.find((w) => w.id === sr.wId)
-          || WEAPON_POOL.find((w) => w.id === 'w_dull_1')
-          || WEAPON_POOL.find((w) => w.type === def.wType);
+        let wp = (sr.wUid && G.weapons.find((w) => w.uid === sr.wUid))
+          || G.weapons.find((w) => w.id === sr.wId);
+        if (wp) {
+          wp.lvl = Math.max(wp.lvl || 1, sr.wLvl || 1);
+          wp.refine = Math.max(wp.refine || 1, sr.wRef || 1);
+        } else {
+          const baseWp = WEAPON_POOL.find((w) => w.id === sr.wId)
+            || WEAPON_POOL.find((w) => w.id === 'w_dull_1')
+            || WEAPON_POOL.find((w) => w.type === def.wType);
+          wp = mkWeaponInst(baseWp, sr.wLvl || 1, sr.wRef || 1, sr.wUid);
+        }
         const h = {
           id: sr.id, lvl: sr.lvl || 1, hp: def.baseHp, maxHp: def.baseHp, atk: def.baseAtk, def: def.baseDef,
           crit: 0.12, energy: def.qCost, eCd: 0, qCd: 0, constel: sr.constel || 0,
-          talents: sr.talents || { na: 1, e: 1, q: 1 }, weapon: { lvl: sr.wLvl || 1, refine: sr.wRef || 1, ...wp },
+          talents: sr.talents || { na: 1, e: 1, q: 1 }, weapon: wp,
           arts: sr.arts || {}, loadouts: sr.loadouts || [null, null, null],
         };
         return h;
@@ -2122,10 +2170,9 @@ async function handleLogout() {
   await logoutAccount();
   unlockMouse();
   G.state = 'auth';
-  $('#hud').classList.add('hidden');
-  $('#title').classList.add('hidden');
-  $('#coop-banner').classList.add('hidden');
-  $('#coop-chat').classList.add('hidden');
+  G.p.blocking = false; G.p.stunT = 0; G.combo = 0; G.comboT = 0; G.counterBoostT = 0;
+  ['#hud', '#title', '#coop-banner', '#coop-chat', '#guard-chip', '#stun-chip', '#combo-chip', '#counter-chip', '#stam-wheel', '#lock-reticle', '#charge-ring', '#lock-hint', '#reticle', '#quest-marker', '#lyra-tip', '#event-banner', '#bossbar']
+    .forEach((sel) => $(sel)?.classList.add('hidden'));
   $('#auth-screen').classList.remove('hidden');
   UI.toast('Đã đăng xuất khỏi tài khoản.', '');
 }
@@ -2212,7 +2259,8 @@ function setClock(mode) { G.clockMode = mode; saveGame(); }
 const UI = createUI({
   G, getWorld: () => world, getHeroDef, switchHero, swapPartySlot, teleportTo,
   levelUpHero, upgradeTalent, equipWeapon, buyShopItem, claimMail, cookItem, useFood,
-  questProg, saveGame, applyQuality, setClock, recalcHero,
+  questProg, saveGame, applyQuality, setClock, recalcHero, refreshPowerAndScaleWorld,
+  ensurePartyMeshes: () => G.party.forEach((h) => ensureHeroMesh(h.id)),
   getChunkStats: () => chunkStreamer ? chunkStreamer.getStats() : { totalLoaded: 25 },
   getLeyLines: () => chunkStreamer ? chunkStreamer.leyLines : [],
   getAvatarMode: isRealisticMode,
@@ -2294,7 +2342,7 @@ function updateSky(dt) {
 }
 
 function handleJumpOrGlide() {
-  if (G.p.stunT > 0) return;
+  if (G.state !== 'play' || G.p.stunT > 0) return;
   G.p.blocking = false;
   if (G.p.climbing) { G.p.climbing = false; G.p.vy = 10.5; G.p.grounded = false; SFX.play('jump'); return; }
   if (G.p.grounded || G.p.swimming) { G.p.vy = 10.8; G.p.grounded = false; G.p.swimming = false; G.p.gliding = false; addRing(G.p.x, G.p.y, G.p.z, 2.5, 0.38, 0xe8ffef); burst(G.p.x, G.p.y + 0.15, G.p.z, 0xd8f7b8, 8, 4); SFX.play('jump'); }
@@ -2579,7 +2627,7 @@ function hurtPlayer(rawDmg, opts = {}) {
 }
 
 function triggerDash() {
-  if (G.p.stunT > 0 || G.stam < 14 || !G.p.grounded || G.p.gliding) return;
+  if (G.state !== 'play' || G.p.stunT > 0 || G.stam < 14 || !G.p.grounded || G.p.gliding) return;
   G.p.blocking = false;
   const ah = G.party[G.activeIdx], def = getHeroDef(ah.id), elH = ELEMENTS[def.el].hex;
   // Kiểm tra Né Hoàn Hảo (Perfect Dodge) nếu đang có quái vung đòn hoặc đạn bay sát người!
@@ -2783,13 +2831,13 @@ function updateFX(dt, dtReal = dt) {
       o.done = true;
     }
   });
-  G.energyOrbs.filter((o) => o.done).forEach((o) => scene.remove(o.mesh));
+  G.energyOrbs.filter((o) => o.done).forEach((o) => { scene.remove(o.mesh); disposeObj(o.mesh); });
   G.energyOrbs = G.energyOrbs.filter((o) => !o.done);
 
   // Hạt Thảo Sum Suê tự nổ & Mảnh Khiên Kết Tinh
   G.dendroCores.forEach((c) => {
     c.life -= dt; c.mesh.rotation.y += dt * 3;
-    if (c.life <= 0) { aoePlayer(c.x, c.z, 5.2, c.dmg, 'dendro', 6); burst(c.x, c.y + 0.5, c.z, 0x7be856, 18, 6); scene.remove(c.mesh); }
+    if (c.life <= 0) { aoePlayer(c.x, c.z, 5.2, c.dmg, 'dendro', 6); burst(c.x, c.y + 0.5, c.z, 0x7be856, 18, 6); scene.remove(c.mesh); disposeObj(c.mesh); }
   });
   G.dendroCores = G.dendroCores.filter((c) => c.life > 0);
   G.shards.forEach((s) => {
@@ -2798,7 +2846,7 @@ function updateFX(dt, dtReal = dt) {
       G.shieldHp = Math.max(G.shieldHp, G.party[G.activeIdx].maxHp * 0.25); G.shieldColor = ELEMENTS[s.el].hex;
       UI.toast(`Nhặt Mảnh Kết Tinh ${ELEMENTS[s.el].name}! (+Khiên)`, 'good'); s.life = -1;
     }
-    if (s.life <= 0) scene.remove(s.mesh);
+    if (s.life <= 0) { scene.remove(s.mesh); disposeObj(s.mesh); }
   });
   G.shards = G.shards.filter((s) => s.life > 0);
 
@@ -2901,7 +2949,7 @@ function updateFX(dt, dtReal = dt) {
       fieldLight.position.set(f.x ?? G.p.x, (lpY ?? G.p.y) + 3.2, f.z ?? G.p.z);
       fieldLight.intensity = (f.lightI || 6) * (0.78 + 0.22 * Math.sin(G.t * 9)) * Math.min(1, f.life / 0.7);
     }
-    if (f.life <= 0) scene.remove(f.mesh);
+    if (f.life <= 0) { scene.remove(f.mesh); disposeObj(f.mesh); }
   });
   G.burstFields = G.burstFields.filter((f) => f.life > 0);
 
@@ -2925,7 +2973,7 @@ function updateFX(dt, dtReal = dt) {
       pr.life = -1;
     }
   });
-  G.projs.filter((x) => x.life <= 0).forEach((x) => scene.remove(x.mesh));
+  G.projs.filter((x) => x.life <= 0).forEach((x) => { scene.remove(x.mesh); disposeObj(x.mesh); });
   G.projs = G.projs.filter((x) => x.life > 0);
 
   // Cập nhật Pool hạt InstancedMesh (0-GC, 1 draw call duy nhất!)
@@ -3481,7 +3529,8 @@ function initCoop() {
     onChat: (msg, all) => {
       const log = $('#coop-chat-log');
       if (!log) return;
-      log.innerHTML = all.slice(-12).map((c) => `<div class="cm"><b>${c.from}:</b> ${c.text.replace(/</g, '&lt;')}</div>`).join('');
+      const esc = (s) => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      log.innerHTML = all.slice(-12).map((c) => `<div class="cm"><b>${esc(c.from)}:</b> ${esc(c.text)}</div>`).join('');
       log.scrollTop = log.scrollHeight;
     },
     onKicked: async () => {
