@@ -426,15 +426,19 @@ export function createUI(api) {
       <button class="big primary" data-close="1">Tiếp tục chơi</button><button class="big" id="p-save">Lưu tiến trình</button>
       <div class="opt"><span>Thời gian trong game</span><select id="p-time" class="opt-sel"><option value="day" ${G.clockMode === 'day' ? 'selected' : ''}>Ban ngày (10:00)</option><option value="sunset" ${G.clockMode === 'sunset' ? 'selected' : ''}>Hoàng hôn (17:30)</option><option value="night" ${G.clockMode === 'night' ? 'selected' : ''}>Đêm đầy sao (22:00)</option><option value="auto" ${G.clockMode === 'auto' ? 'selected' : ''}>Tự động</option></select></div>
       <div class="opt"><span>Chất lượng đồ họa</span><select id="p-q" class="opt-sel"><option value="ultra" ${G.quality === 'ultra' ? 'selected' : ''}>Siêu nét</option><option value="high" ${G.quality === 'high' ? 'selected' : ''}>Cao</option><option value="med" ${G.quality === 'med' ? 'selected' : ''}>Cân bằng</option><option value="low" ${G.quality === 'low' ? 'selected' : ''}>Nhẹ</option></select></div>
+      <div class="opt"><span>Tạo hình nhân vật</span><select id="p-avatar" class="opt-sel"><option value="glb" ${(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Người 3D thật (.glb)</option><option value="anime" ${!(api.getAvatarMode?.() ?? true) ? 'selected' : ''}>Anime cách điệu (code thuần)</option></select></div>
+      <div class="opt"><span>Nạp model người 3D (.glb) tùy chọn</span><label class="btn-gold" style="padding:5px 12px;cursor:pointer">Chọn file .glb<input type="file" id="p-glb" accept=".glb,.gltf" style="display:none"></label></div>
       <div class="opt"><span>Hiển thị FPS</span><input type="checkbox" id="p-fps" ${G.showFps ? 'checked' : ''}></div>
       <div class="help">${helpHtml()}</div></div></div>`;
     $('#p-save').onclick = () => { saveGame(); toast('Đã lưu hành trình!', 'good'); };
     $('#p-time').onchange = (e) => setClock(e.target.value);
     $('#p-q').onchange = (e) => { G.quality = e.target.value; applyQuality(); saveGame(); };
+    $('#p-avatar').onchange = (e) => { api.setAvatarMode?.(e.target.value === 'glb'); toast(`Đã chuyển sang: ${e.target.value === 'glb' ? 'Người 3D thật (.glb)' : 'Anime cách điệu'}`, 'good'); };
+    $('#p-glb').onchange = (e) => { const f = e.target.files?.[0]; if (f && api.loadCustomGlb) { api.loadCustomGlb(f); toast(`Đang nạp avatar: <b>${f.name}</b>…`, 'gold'); } };
     $('#p-fps').onchange = (e) => { G.showFps = e.target.checked; $('#fps').classList.toggle('hidden', !G.showFps); };
   }
   function renderHelp() { $panel.innerHTML = `<div class="win" style="max-width:640px">${head('quest', 'Hướng Dẫn AETHERIA')}<div class="help">${helpHtml()}</div></div>`; }
-  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Shift</kbd> lướt né / chạy nhanh · <kbd>Space</kbd> nhảy / <kbd>Space×2</kbd> bung <b>Cánh Gió</b><br><kbd>LMB</kbd> chuỗi combo 3–4 đòn · <b>Giữ LMB</b> Trọng kích · <b>LMB trên không</b> Đáp đất<br><b>Nhấn <kbd>E</kbd></b> / <b>Giữ <kbd>E</kbd></b> kỹ năng nguyên tố (rơi Hạt Năng Lượng!) · <kbd>Q</kbd> <b>Nộ</b> (duy trì ngoài sân!)<br><kbd>1</kbd>–<kbd>4</kbd> đổi tướng · <kbd>L</kbd> Đội hình (8 nhân vật) · <kbd>C</kbd> Thiên phú &amp; Cung mệnh · <kbd>F3</kbd> <b>Cầu Nguyện 3 Banner</b> · <kbd>M</kbd> Dịch chuyển`;
+  const helpHtml = () => `<kbd>WASD</kbd> di chuyển · <kbd>Di chuột</kbd> xoay góc nhìn · <kbd>Ctrl Trái</kbd> mở/khóa chuột · <kbd>Tab</kbd> khóa mục tiêu<br><kbd>Shift</kbd> lướt né / chạy nhanh · <kbd>Space</kbd> nhảy / <kbd>Space×2</kbd> bung <b>Cánh Gió</b><br><kbd>LMB</kbd> chuỗi combo 3–4 đòn · <b>Giữ LMB</b> Trọng kích · <b>LMB trên không</b> Đáp đất<br><b>Nhấn <kbd>E</kbd></b> / <b>Giữ <kbd>E</kbd></b> kỹ năng nguyên tố · <kbd>Q</kbd> <b>Nộ</b> (duy trì ngoài sân!)<br><kbd>1</kbd>–<kbd>4</kbd> đổi tướng · <kbd>L</kbd> Đội hình · <kbd>C</kbd> Thiên phú · <kbd>F3</kbd> <b>Cầu Nguyện</b> · <kbd>M</kbd> Dịch chuyển`;
 
   return { toast, showZone, showReaction, buildPartyBar, updateHUD, dialog, closeDialog, openPanel, closePanel, togglePanel, renderPanel, showWishReveal, getCurPanel: () => curPanel };
 }
