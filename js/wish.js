@@ -37,11 +37,11 @@ export const BANNERS = [
 
 export function defaultWishState() {
   return {
-    intertwined: 10,
-    acquaint: 10,
-    stardust: 150,
-    starglitter: 5,
-    mailClaimed: false,
+    intertwined: 0,
+    acquaint: 0,
+    stardust: 0,
+    starglitter: 0,
+    mailClaimed: true,
     // Chung pity cho 2 banner sự kiện nhân vật (y hệt Genshin!)
     pity: {
       char: { p5: 0, p4: 0, g5: false, g4: false },
