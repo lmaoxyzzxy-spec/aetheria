@@ -561,3 +561,58 @@ export function makeStormCloud(radius) {
   });
   return new THREE.Mesh(geo, mat);
 }
+
+/* Tia va chạm ngôi sao anime 4 cánh sắc nét ngay điểm trúng đòn! */
+export function makeHitSpark(hex, crit = false) {
+  const g = new THREE.Group();
+  const s = crit ? 1.55 : 1.0;
+  const colM = new THREE.MeshBasicMaterial({ color: hex, transparent: true, opacity: 0.96, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  const wM = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 1.0, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, depthWrite: false });
+  const starSh = (l, w) => {
+    const sh = new THREE.Shape();
+    sh.moveTo(0, l); sh.lineTo(w, w); sh.lineTo(l, 0); sh.lineTo(w, -w);
+    sh.lineTo(0, -l); sh.lineTo(-w, -w); sh.lineTo(-l, 0); sh.lineTo(-w, w);
+    sh.closePath();
+    return new THREE.ShapeGeometry(sh);
+  };
+  const outer = new THREE.Mesh(starSh(1.55 * s, 0.14 * s), colM);
+  const inner = new THREE.Mesh(starSh(0.95 * s, 0.09 * s), wM);
+  const diag = new THREE.Mesh(starSh(1.1 * s, 0.08 * s), colM); diag.rotation.z = Math.PI / 4;
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.45 * s, 0.62 * s, 20), colM);
+  g.add(outer, inner, diag, ring);
+  g.rotation.set(Math.random() * Math.PI, Math.random() * Math.PI, Math.random() * Math.PI);
+  return g;
+}
+
+/* Vòng cảnh báo đỏ dưới đất khi quái sắp tung đòn (báo hiệu Né Hoàn Hảo!) */
+export function makeTelegraphRing(radius = 2.6) {
+  const g = new THREE.Group();
+  const rim = new THREE.Mesh(
+    new THREE.RingGeometry(radius * 0.84, radius, 32),
+    new THREE.MeshBasicMaterial({ color: 0xff3048, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })
+  );
+  rim.rotation.x = -Math.PI / 2;
+  const fill = new THREE.Mesh(
+    new THREE.CircleGeometry(radius * 0.84, 28),
+    new THREE.MeshBasicMaterial({ color: 0xff2842, transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false })
+  );
+  fill.rotation.x = -Math.PI / 2; fill.scale.setScalar(0.15);
+  g.add(rim, fill);
+  g.userData = { rim, fill };
+  return g;
+}
+
+/* Khối pha lê băng 3D đóng cứng kẻ địch bị ĐÓNG BĂNG! */
+export function makeIceCage(radius = 1.15) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({
+    color: 0xbef2ff, emissive: 0x3eb8ff, emissiveIntensity: 0.45,
+    roughness: 0.08, metalness: 0.35, transparent: true, opacity: 0.68, flatShading: true,
+  });
+  const main = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.72, radius * 1.18, radius * 2.4, 6), m);
+  main.position.y = radius * 1.15;
+  const top = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.72, radius * 0.85, 6), m);
+  top.position.y = radius * 2.75;
+  g.add(main, top);
+  return g;
+}
