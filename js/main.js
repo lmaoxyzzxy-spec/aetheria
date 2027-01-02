@@ -12,7 +12,8 @@ import { createAnimeTextures, createAnimeSky, bakeSkyEnv } from './toon.js';
 import { SHARED_UNI, createAnimeGradingPass } from './shaders.js';
 import { createChunkStreamer } from './chunks.js';
 import { buildOpenWorld, getHeight, getWalkHeight, getZone, revealArea, STATUE, CITY, VOID, WATER_Y } from './world.js';
-import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures } from './models.js';
+import { createAnimeHero, animateAnimeHero, createNpcModel, createEnemyModel, animateEnemy, setModelTextures, makeHeroWeapon, makeGlider, addContactShadow } from './models.js';
+import { preloadCoreAvatars, buildRealisticHeroInstance, animateRealisticHero, isRealisticMode, setRealisticMode, setCustomAvatarBlobUrl } from './avatars.js';
 import { resolveElementalReaction } from './combat.js';
 import { createUI } from './ui.js';
 
@@ -45,9 +46,39 @@ let eHold = { active: false, t: 0 };
 
 function ensureHeroMesh(id) {
   if (!heroMeshMap.has(id)) {
-    const m = createAnimeHero(id); m.root.visible = false; scene.add(m.root); heroMeshMap.set(id, m);
+    const m = createAnimeHero(id);
+    m.root.visible = false;
+    scene.add(m.root);
+    heroMeshMap.set(id, m);
+    if (isRealisticMode()) {
+      const placeholder = m;
+      buildRealisticHeroInstance(id, makeHeroWeapon, makeGlider, addContactShadow)
+        .then((gm) => {
+          if (!isRealisticMode()) return;
+          if (heroMeshMap.get(id) !== placeholder) return;
+          gm.root.visible = placeholder.root.visible;
+          gm.root.position.copy(placeholder.root.position);
+          gm.root.rotation.copy(placeholder.root.rotation);
+          scene.remove(placeholder.root);
+          scene.add(gm.root);
+          heroMeshMap.set(id, gm);
+        })
+        .catch((err) => console.warn('GLB fallback to anime:', id, err));
+    }
   }
   return heroMeshMap.get(id);
+}
+function rebuildHeroMeshes() {
+  const activeId = G.party[G.activeIdx]?.id;
+  heroMeshMap.forEach((m) => scene.remove(m.root));
+  heroMeshMap.clear();
+  G.party.forEach((h) => ensureHeroMesh(h.id));
+  if (activeId) {
+    const m = ensureHeroMesh(activeId);
+    m.root.visible = true;
+    m.root.position.set(G.p.x, G.p.y, G.p.z);
+    m.root.rotation.y = G.p.yaw;
+  }
 }
 function activeMesh() { return ensureHeroMesh(G.party[G.activeIdx].id); }
 
@@ -756,6 +787,14 @@ const UI = createUI({
   questProg, saveGame, applyQuality, setClock, recalcHero,
   getChunkStats: () => chunkStreamer ? chunkStreamer.getStats() : { totalLoaded: 25 },
   getLeyLines: () => chunkStreamer ? chunkStreamer.leyLines : [],
+  getAvatarMode: isRealisticMode,
+  setAvatarMode: (v) => { setRealisticMode(v); rebuildHeroMeshes(); },
+  loadCustomGlb: (file) => {
+    const url = URL.createObjectURL(file);
+    setCustomAvatarBlobUrl(url);
+    setRealisticMode(true);
+    rebuildHeroMeshes();
+  },
   onPausePlay: unlockMouse,
   onResumePlay: () => { updateLockUI(); lockMouse(); },
 });
@@ -897,7 +936,9 @@ function updatePlayer(dt) {
   const hm = activeMesh();
   hm.root.position.set(p.x, p.y, p.z); hm.root.rotation.y = p.yaw;
   if (hm.shieldDome) { hm.shieldDome.visible = G.shieldHp > 0; hm.shieldDome.material.color.setHex(G.shieldColor); }
-  animateAnimeHero(hm, G.t, { moving, sprinting, gliding: p.gliding, climbing: p.climbing, swimming: p.swimming, atkAnim: p.atkAnim, spin: p.spin });
+  const stObj = { moving, sprinting, gliding: p.gliding, climbing: p.climbing, swimming: p.swimming, atkAnim: p.atkAnim, spin: p.spin };
+  if (hm.isGlb) animateRealisticHero(hm, G.t, dt, stObj);
+  else animateAnimeHero(hm, G.t, stObj);
 
   const sw = $('#stam-wheel');
   if (G.stam < G.maxStam - 0.5) {
@@ -1164,8 +1205,8 @@ function initThree() {
   scene = new THREE.Scene(); scene.fog = new THREE.FogExp2(0xc2e6fc, 0.0024);
   camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.4, 720);
   sky = createAnimeSky(); scene.add(sky);
-  hemiLight = new THREE.HemisphereLight(0xaed8ff, 0x6ba656, 0.86); scene.add(hemiLight);
-  sunLight = new THREE.DirectionalLight(0xfff4d6, 1.65); sunLight.castShadow = true;
+  hemiLight = new THREE.HemisphereLight(0xc2e2ff, 0x7cb066, 1.05); scene.add(hemiLight);
+  sunLight = new THREE.DirectionalLight(0xfff4d6, 1.72); sunLight.castShadow = true;
   sunLight.shadow.mapSize.set(2048, 2048);
   const sc = sunLight.shadow.camera; sc.left = -58; sc.right = 58; sc.top = 58; sc.bottom = -58; sc.near = 2; sc.far = 160;
   sunLight.shadow.bias = -0.0005; scene.add(sunLight); scene.add(sunLight.target);
@@ -1177,6 +1218,7 @@ function initThree() {
   skillLight = new THREE.PointLight(0x62ffe0, 0, 18); scene.add(skillLight);
   world.npcs.forEach((n) => { const m = createNpcModel(n.id); m.position.set(n.x, n.y, n.z); scene.add(m); npcMeshes.push(m); });
   initParty(); spawnEnemies(); revealArea(world, 0, 44, 52);
+  preloadCoreAvatars();
   composer = new EffectComposer(renderer); composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.22, 0.45, 0.96);
   composer.addPass(bloomPass);
