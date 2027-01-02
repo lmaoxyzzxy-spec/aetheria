@@ -73,8 +73,15 @@
 <div id="burst-cutin" class="hidden"><div class="bc-bg"></div><div class="bc-inner"><span id="bc-ico"></span><div><small id="bc-hero">LỮ KHÁCH</small><b id="bc-skill">LỐC XOÁY THIÊN KHÔNG</b></div></div></div>
 <div id="fps" class="hidden">0 FPS</div>
 <div id="reticle" class="hidden"></div>
+<svg id="charge-ring" class="hidden" viewBox="0 0 64 64">
+  <circle cx="32" cy="32" r="24" fill="none" stroke="rgba(10,16,28,0.45)" stroke-width="5"/>
+  <circle id="charge-arc" cx="32" cy="32" r="24" fill="none" stroke="#ffe48c" stroke-width="4.5" stroke-linecap="round"
+    stroke-dasharray="150.8" stroke-dashoffset="150.8" transform="rotate(-90 32 32)"/>
+</svg>
+<div id="lock-reticle" class="hidden"><i></i></div>
 <div id="lock-hint" class="hidden">Ctrl Trái: Mở chuột</div>
-<div id="combo-chip" class="hidden"><b>×0</b><span>COMBO</span></div>
+<div id="combo-chip" class="hidden"><em id="combo-rank">S</em><b>×0</b><span>COMBO</span></div>
+<div id="counter-chip" class="hidden">⚡ PHẢN KÍCH +45% SÁT THƯƠNG</div>
 
 <!-- Floating curved stamina wheel beside hero -->
 <svg id="stam-wheel" class="hidden" viewBox="0 0 64 64">
