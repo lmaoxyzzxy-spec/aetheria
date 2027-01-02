@@ -16,8 +16,13 @@ export const ZONES = [
   { id: 1, name: 'Thành Phong Lĩnh', sub: 'Kinh đô của gió & tự do · An toàn', music: 'city', fogHex: 0xd4eafc, fogD: 0.0036 },
   { id: 2, name: 'Hồ Ánh Sao & Đảo Mộng', sub: 'Mặt nước pha lê lấp lánh · Cấp 4–9', music: 'meadow', fogHex: 0xbde2f7, fogD: 0.004 },
   { id: 3, name: 'Vách Đá Hoàng Kim', sub: 'Rừng phong thu & trụ đá · Cấp 9–14', music: 'crag', fogHex: 0xf4dcbe, fogD: 0.0044 },
-  { id: 4, name: 'Đỉnh Băng Giá', sub: 'Núi tuyết vĩnh cửu · Cấp 14–18', music: 'snow', fogHex: 0xdcebf7, fogD: 0.005 },
-  { id: 5, name: 'Vực Hư Không', sub: 'Đấu trường Cổ Long · Cấp 20 Boss', music: 'void', fogHex: 0x49355c, fogD: 0.0056 },
+  { id: 4, name: 'Đỉnh Băng Giá', sub: 'Núi tuyết vĩnh cửu · Cấp 14–18', music: 'snow', fogHex: 0xdcebf7, fogD: 0.0046 },
+  { id: 5, name: 'Vực Hư Không', sub: 'Đấu trường Cổ Long · Cấp 20 Boss', music: 'void', fogHex: 0x49355c, fogD: 0.0054 },
+  { id: 6, name: 'Thảo Nguyên Vô Tận', sub: 'Miền đất tự do · Chunk tự động mở rộng', music: 'meadow', fogHex: 0xc2e6fc, fogD: 0.0038 },
+  { id: 7, name: 'Rừng Phong Hoàng Hôn', sub: 'Đại ngàn lá vàng · Địa Mạch cổ đại', music: 'crag', fogHex: 0xf4dcbe, fogD: 0.0040 },
+  { id: 8, name: 'Thung Lũng Anh Đào', sub: 'Sương hoa anh đào · Rương & Bí cảnh', music: 'city', fogHex: 0xf8e0f0, fogD: 0.0038 },
+  { id: 9, name: 'Băng Nguyên Viễn Cổ', sub: 'Rặng tuyết vô cực · Cấp 16–22', music: 'snow', fogHex: 0xd8eaf9, fogD: 0.0044 },
+  { id: 10, name: 'Quần Đảo Lam Ngọc', sub: 'Hải trình ngọc bích · Vịnh cát trắng', music: 'meadow', fogHex: 0xbae4fa, fogD: 0.0036 },
 ];
 
 /* 8 Nhân vật (4 mở sẵn + 4 quay Cầu Nguyện!), đủ 7 nguyên tố Genshin! */
