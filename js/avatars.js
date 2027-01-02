@@ -340,7 +340,8 @@ export function animateRealisticHero(m, t, dt, state) {
       const isBow = m.weapon.userData?.isBow;
       const hb = vrm.humanoid.getRawBoneNode(isBow ? 'leftHand' : 'rightHand');
       if (hb) {
-        m.root.updateMatrixWorld(true);
+        // Chỉ cập nhật chuỗi ma trận của riêng xương bàn tay thay vì duyệt lại toàn bộ cây xương VRM!
+        hb.updateWorldMatrix(true, false);
         hb.getWorldPosition(m.tempV);
         m.root.worldToLocal(m.tempV);
         m.weapon.position.copy(m.tempV);
